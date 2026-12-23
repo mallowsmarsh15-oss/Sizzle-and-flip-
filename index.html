@@ -34,6 +34,11 @@ p{color:#d1c9bd;line-height:1.5;margin:10px auto 20px;max-width:420px}
 .toast{position:absolute;z-index:4;left:50%;top:22%;transform:translate(-50%,-10px);opacity:0;transition:.25s;pointer-events:none;background:#1c2428eF;border:1px solid #ffffff30;padding:11px 17px;border-radius:999px;font-weight:800}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 @media(orientation:portrait){.panel{padding:22px}.topbar{top:max(8px,env(safe-area-inset-top))}.hint{bottom:max(12px,env(safe-area-inset-bottom))}}
+  .overlay[hidden],
+.topbar[hidden],
+.hint[hidden] {
+  display: none !important;
+}
 </style>
 </head>
 <body>
