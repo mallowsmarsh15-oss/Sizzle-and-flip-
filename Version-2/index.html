@@ -58,6 +58,17 @@ button[aria-pressed=true]{border-color:#ffd477;background:#493922;color:#ffe2a0}
 .close{position:sticky;top:0;float:right;z-index:1;padding:8px 12px}
 #scoreLabel{white-space:nowrap}
 @media(max-width:590px){.topbar,.top-actions{gap:4px}.topbar{left:4px;right:4px}.topbar .pill,.top-actions button{font-size:11px;padding:5px}.panel{padding:14px}.overlay{padding:8px}.actions{gap:6px}.actions button{padding:8px}.rack button{grid-template-columns:70px 1fr auto;font-size:12px}}
+#panel.gallery{width:min(1040px,96vw);max-height:97%;padding:16px 22px 0;background:#192128f7}
+.gallery h2{font-size:30px;margin:3px}
+.gallery h3{text-align:left;font-size:15px;margin:12px 0 6px}
+.shelf{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.shelf>*{background:linear-gradient(#35414a,#222b32);border:1px solid #ffffff24;border-radius:14px;padding:5px 3px 10px;font-size:13px;font-weight:700;box-shadow:none}
+.shelf canvas,.shelf svg{width:100%;height:clamp(56px,9vh,95px);object-fit:contain;display:block;pointer-events:none;position:static;touch-action:pan-y}
+.shelf small{font-weight:500;color:#d3d7db}
+.gallery footer{position:sticky;bottom:0;background:#192128;padding:10px 0;display:flex;justify-content:center;align-items:center;gap:14px;font-size:13px;flex-wrap:wrap}
+.gallery footer button{padding:7px 14px}
+#returnGallery{position:absolute;z-index:8;bottom:8px;right:10px}
+@media(max-width:670px){.shelf{grid-template-columns:repeat(2,minmax(0,1fr))}#panel.gallery{padding:12px 10px 0}.gallery footer{gap:5px;flex-direction:column}.gallery h2{font-size:24px}#returnGallery{top:60px;bottom:auto}}
 </style>
 </head>
 <body>
@@ -199,13 +210,14 @@ function sizzlingSfx(){
  src.start();
 }
 function showToast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),1300)}
-function saveProgress(){try{localStorage.setItem('sizzleFlipUnlocked',String(unlocked));localStorage.setItem('sizzleFlipBest',String(bestScore))}catch(e){storageOK=false}}
-try{unlocked=clamp(parseInt(localStorage.getItem('sizzleFlipUnlocked')||'1',10)||1,1,100);bestScore=parseInt(localStorage.getItem('sizzleFlipBest')||'0',10)||0}catch(e){storageOK=false}
+const showroom=new URLSearchParams(location.search).has('showroom');
+function saveProgress(){if(showroom)return;try{localStorage.setItem('sizzleFlipUnlocked',String(unlocked));localStorage.setItem('sizzleFlipBest',String(bestScore))}catch(e){storageOK=false}}
+if(!showroom)try{unlocked=clamp(parseInt(localStorage.getItem('sizzleFlipUnlocked')||'1',10)||1,1,100);bestScore=parseInt(localStorage.getItem('sizzleFlipBest')||'0',10)||0}catch(e){storageOK=false}
 // Only completed throws extend a streak. An unfinished throw breaks it on reload.
 const progressKey='sizzleFlipV2Collection';
 let records={},chain=0,longest=0,skin=0,metal=0,result='',roundTimer;
 const count=n=>Number.isSafeInteger(n)&&n>0?n:0;
-try{
+if(!showroom)try{
  const saved=JSON.parse(localStorage.getItem(progressKey)||'{}');
  for(let i=0;i<levels.length;i++){
   const r=saved.records && saved.records[i];
@@ -216,6 +228,7 @@ try{
  skin=count(saved.skin);metal=count(saved.metal);
 }catch(e){storageOK=false}
 function saveCollection(inFlight=false){
+ if(showroom)return;
  try{localStorage.setItem(progressKey,JSON.stringify({records,chain:inFlight?0:chain,longest,skin,metal}))}
  catch(e){storageOK=false}
 }
@@ -356,7 +369,7 @@ if(hit){
 }
 function fail(){if(state!=='flying')return;state='failed';chain=0;refreshStats();saveCollection();sfx(95,.18,'triangle',.03);showToast('Almost! Give it another flip.');roundTimer=setTimeout(()=>{if(screen==='game'&&state==='failed')resetRound()},950)}
 function win(){if(state!=='flying')return;state='won';score=Math.max(1,Math.round(1000/(1+attempt*.18)+Math.random()*35));bestScore=Math.max(bestScore,score);recordWin();saveProgress();sfx(520,.22,'sine',.045);emit(target().x,target().y-22,28);roundTimer=setTimeout(()=>{if(screen==='game'&&state==='won')showWin()},650)}
-function showWin(){panel.scrollTop=0;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Perfectly plated</div><h2>Round ${levelIndex+1} cleared!</h2>${result}<p>Your bacon stuck the landing. Accuracy score: <strong style="color:#ffd477">${score}</strong></p><div class="actions"><button class="primary" id="nextBtn">${levelIndex===99?'Finish game':'Next round'}</button><button class="ghost" id="replayBtn">Replay</button><button class="ghost" id="menuBtn">Rounds</button></div>`;$('nextBtn').onclick=()=>{if(levelIndex===99)showComplete();else startLevel(levelIndex+1)};$('replayBtn').onclick=()=>startLevel(levelIndex);$('menuBtn').onclick=showLevels;collectionLink()}
+function showWin(){if(showroom){showGallery();return}panel.scrollTop=0;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Perfectly plated</div><h2>Round ${levelIndex+1} cleared!</h2>${result}<p>Your bacon stuck the landing. Accuracy score: <strong style="color:#ffd477">${score}</strong></p><div class="actions"><button class="primary" id="nextBtn">${levelIndex===99?'Finish game':'Next round'}</button><button class="ghost" id="replayBtn">Replay</button><button class="ghost" id="menuBtn">Rounds</button></div>`;$('nextBtn').onclick=()=>{if(levelIndex===99)showComplete();else startLevel(levelIndex+1)};$('replayBtn').onclick=()=>startLevel(levelIndex);$('menuBtn').onclick=showLevels;collectionLink()}
 function showComplete(){panel.innerHTML=`<div class="eyebrow">Kitchen legend</div><h2>You flipped them all!</h2><p>One hundred rounds conquered. The kitchen is yours.</p><div class="actions"><button class="primary" id="againBtn">Play from round 1</button><button class="ghost" id="roundsBtn">Round select</button></div>`;$('againBtn').onclick=()=>startLevel(0);$('roundsBtn').onclick=showLevels}
 function showLevels(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Choose your challenge</div><h2>Round Select</h2><p>Unlocked rounds are ready to play. Clear a round to unlock the next.</p><div class="levelgrid">${levels.map((l,i)=>`<button data-level="${i}" ${i+1>unlocked?'disabled':''}>${i+1}${i+1<=unlocked?'<small>'+stars(records[i]?.stars||0)+'</small>':' 🔒'}</button>`).join('')}</div><div class="actions"><button class="ghost" id="backBtn">Back</button></div>`;panel.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level));$('backBtn').onclick=showMenu}
 function showMenu(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">A tiny kitchen, a big flip</div><h1>Sizzle<br><span style="color:#f4b84d">&amp;</span> Flip</h1><p>Land on the gold mark. Chain clean flips to unlock new sausages and pans.</p><div class="actions"><button class="primary" id="playBtn">Continue cooking</button><button class="ghost" id="levelsBtn">Rounds</button></div><div class="subtle">100 rounds · Touch or mouse · ${storageOK?'Progress saved on this device':'Progress may not persist in this browser'}</div>`;$('playBtn').onclick=()=>startLevel(unlocked-1);$('levelsBtn').onclick=showLevels;collectionLink()}
@@ -393,18 +406,20 @@ function drawBackground(){const g=ctx.createLinearGradient(0,0,0,540);g.addColor
  plant(78,449,1.05,0);plant(886,449,.88,1);
  // vignette
  const vg=ctx.createRadialGradient(480,260,120,480,260,590);vg.addColorStop(.55,'#0000');vg.addColorStop(1,'#080b0db0');ctx.fillStyle=vg;ctx.fillRect(0,0,960,540)}
-function drawPan(t){ctx.save();ctx.translate(t.x,t.y);
+function drawPan(t){paintPan(t,ctx,metal)}
+function paintPan(t,ctx,metal){ctx.save();ctx.translate(t.x,t.y);
  if(t.type==='pan'){const [,rim,handle,shell]=pans[metal];ctx.fillStyle=shell;ctx.beginPath();ctx.moveTo(-t.w/2+10,0);ctx.quadraticCurveTo(-t.w/2,37,-t.w/2+25,43);ctx.lineTo(t.w/2-25,43);ctx.quadraticCurveTo(t.w/2,37,t.w/2-10,0);ctx.closePath();ctx.fill();const pg=ctx.createLinearGradient(0,-9,0,35);pg.addColorStop(0,'#7b8585');pg.addColorStop(.2,'#252d30');pg.addColorStop(1,metal?shell:'#090d10');ctx.fillStyle=pg;ctx.beginPath();ctx.ellipse(0,0,t.w/2,15,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle=rim;ctx.lineWidth=4;ctx.beginPath();ctx.ellipse(0,-1,t.w/2,14,0,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#ffffff45';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(0,-3,t.w/2-7,9,0,Math.PI,Math.PI*2);ctx.stroke();const hg=ctx.createLinearGradient(t.w/2-5,0,t.w/2+110,0);hg.addColorStop(0,'#242a2c');hg.addColorStop(.5,handle);hg.addColorStop(1,'#252a2c');ctx.fillStyle=hg;roundedRect(ctx,t.w/2-5,-7,112,13,6);ctx.fill();ctx.fillStyle='#0c1114';roundedRect(ctx,t.w/2+85,-5,20,9,4);ctx.fill()}
  else if(t.type==='plate'){ctx.fillStyle='#151a1c';ctx.beginPath();ctx.ellipse(0,8,t.w/2+8,24,0,0,Math.PI*2);ctx.fill();const pg=ctx.createLinearGradient(0,-20,0,28);pg.addColorStop(0,'#ffffff');pg.addColorStop(.55,'#c8d0cd');pg.addColorStop(1,'#737d7d');ctx.fillStyle=pg;ctx.beginPath();ctx.ellipse(0,0,t.w/2,23,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f7f1df';ctx.lineWidth=4;ctx.stroke();ctx.strokeStyle='#a4b0ad';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(0,0,t.w/2-16,14,0,0,Math.PI*2);ctx.stroke()}
  else{ctx.fillStyle='#4b2c19';roundedRect(ctx,-t.w/2,0,t.w,24,8);ctx.fill();const bg=ctx.createLinearGradient(0,0,0,22);bg.addColorStop(0,'#c58b4c');bg.addColorStop(1,'#704322');ctx.fillStyle=bg;roundedRect(ctx,-t.w/2+3,2,t.w-6,17,6);ctx.fill();for(let x=-t.w/2+12;x<t.w/2-5;x+=20){ctx.strokeStyle='#f0c17a55';ctx.beginPath();ctx.moveTo(x,5);ctx.lineTo(x+7,17);ctx.stroke()}}
  ctx.restore()}
 function drawObstacles(){for(const o of target().obstacles){ctx.save();ctx.translate(o.x,o.y);if(o.type==='spatula'){ctx.shadowColor='#0009';ctx.shadowBlur=12;ctx.fillStyle='#9da8a8';roundedRect(ctx,-5,-72,10,145,5);ctx.fill();ctx.fillStyle='#bfc8c4';ctx.beginPath();ctx.ellipse(0,-68,23,15,-.15,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#e9eeee';ctx.stroke()}else{ctx.shadowColor='#0008';ctx.shadowBlur=10;const g=ctx.createLinearGradient(-12,0,12,0);g.addColorStop(0,'#343c40');g.addColorStop(.5,'#c2a77c');g.addColorStop(1,'#343b3d');ctx.fillStyle=g;roundedRect(ctx,-12,-68,24,136,7);ctx.fill();ctx.fillStyle='#d9e0dc55';roundedRect(ctx,-8,-60,4,115,3);ctx.fill()}ctx.restore()}}
-function baconPath(points){ctx.beginPath();if(!points.length)return;const a=points[0];ctx.moveTo(a.x,a.y);for(let i=1;i<points.length-1;i++){const p=points[i],n=points[i+1];ctx.quadraticCurveTo(p.x,p.y,(p.x+n.x)/2,(p.y+n.y)/2)}const z=points[points.length-1];ctx.lineTo(z.x,z.y)}
-function drawBacon(){if(!bacon.length)return;ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+function baconPath(points,ctx){ctx.beginPath();if(!points.length)return;const a=points[0];ctx.moveTo(a.x,a.y);for(let i=1;i<points.length-1;i++){const p=points[i],n=points[i+1];ctx.quadraticCurveTo(p.x,p.y,(p.x+n.x)/2,(p.y+n.y)/2)}const z=points[points.length-1];ctx.lineTo(z.x,z.y)}
+function drawBacon(){paintSausage(ctx,bacon,skin)}
+function paintSausage(ctx,bacon,skin){if(!bacon.length)return;ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
  if(skin){
   const [,shine,body,edge]=skins[skin];
   function layer(width,color,dy){
-   ctx.save();ctx.translate(0,dy);baconPath(bacon);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();ctx.restore()
+   ctx.save();ctx.translate(0,dy);baconPath(bacon,ctx);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();ctx.restore()
   }
   layer(24,'#0008',8);layer(25,edge,0);layer(21,body,-1);layer(12,shine,-4);
   layer(8,body,-2);
@@ -419,12 +434,12 @@ function drawBacon(){if(!bacon.length)return;ctx.save();ctx.lineCap='round';ctx.
   layer(2,'#ffffff88',-7);ctx.restore();return;
  }
  // shadow
- ctx.save();ctx.translate(4,9);baconPath(bacon);ctx.strokeStyle='#0009';ctx.lineWidth=24;ctx.stroke();ctx.restore();
+ ctx.save();ctx.translate(4,9);baconPath(bacon,ctx);ctx.strokeStyle='#0009';ctx.lineWidth=24;ctx.stroke();ctx.restore();
  const grad=ctx.createLinearGradient(0,-13,0,13);grad.addColorStop(0,'#f2b18a');grad.addColorStop(.2,'#b94f42');grad.addColorStop(.48,'#e18a70');grad.addColorStop(.7,'#a73e37');grad.addColorStop(1,'#f3c09a');
- baconPath(bacon);ctx.strokeStyle='#5a211d';ctx.lineWidth=25;ctx.stroke();baconPath(bacon);ctx.strokeStyle=grad;ctx.lineWidth=20;ctx.stroke();
+ baconPath(bacon,ctx);ctx.strokeStyle='#5a211d';ctx.lineWidth=25;ctx.stroke();baconPath(bacon,ctx);ctx.strokeStyle=grad;ctx.lineWidth=20;ctx.stroke();
  // fat marbling highlights
  for(let i=0;i<bacon.length-1;i++){const p=bacon[i],q=bacon[i+1];ctx.strokeStyle=i%3===0?'#ffe0bdcc':'#f4bba0aa';ctx.lineWidth=i%3===0?4:2;ctx.beginPath();ctx.moveTo(p.x,p.y-4);ctx.quadraticCurveTo((p.x+q.x)/2+3,(p.y+q.y)/2-7,q.x,q.y-3);ctx.stroke()}
- baconPath(bacon);ctx.strokeStyle='#ffdfbd55';ctx.lineWidth=2;ctx.stroke();ctx.restore()}
+ baconPath(bacon,ctx);ctx.strokeStyle='#ffdfbd55';ctx.lineWidth=2;ctx.stroke();ctx.restore()}
 function drawAim(){if(!drag)return;const p=drag.current,s=drag.start;let vx,vy;if(drag.style==='slingshot'){vx=(s.x-p.x)*1.0;vy=(s.y-p.y)*1.0}else{vx=(p.x-s.x)*.85;vy=(p.y-s.y)*.85}const len=Math.hypot(vx,vy);if(len<8)return;ctx.save();ctx.setLineDash([7,8]);ctx.strokeStyle='#ffe2a2bb';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(bacon[4].x,bacon[4].y);let x=bacon[4].x,y=bacon[4].y,dx=clamp(vx*2.3,90,360),dy=clamp(vy*2.3,-260,180);ctx.moveTo(x,y);for(let i=1;i<=14;i++){const tt=i*.075;ctx.lineTo(x+dx*tt,y+dy*tt+475*tt*tt)}ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#ffd477';ctx.beginPath();ctx.arc(p.x,p.y,6,0,Math.PI*2);ctx.fill();ctx.restore()}
 function drawParticles(){for(const p of particles){ctx.globalAlpha=clamp(p.life,0,1);ctx.fillStyle='#ffd477';ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1}
 function render(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#171b20';ctx.fillRect(0,0,W,H);ctx.translate(ox,oy);ctx.scale(scale,scale);drawBackground();const t=target();drawObstacles();drawPan(t);
@@ -439,6 +454,62 @@ function render(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#171b20';ctx.
  if(t.type==='pan'){for(let i=0;i<3;i++){const x=t.x-45+i*42;ctx.strokeStyle='#ffffff18';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x,t.y-20);ctx.bezierCurveTo(x-12,t.y-38,x+12,t.y-49,x,t.y-67);ctx.stroke()}}
  // tiny round marker
  ctx.fillStyle='#ffffffaa';ctx.font='700 12px system-ui';ctx.fillText(t.name.toUpperCase(),t.x-t.w/2, t.y+68);
+}
+// Isolated preview. No progress reads or writes, even when playing a test round.
+function badge(i){
+ const color=['#e69257','#62dfc7','#ff634a','#88adff','#ffcf51'][i];
+ const marks=[
+  'M22 44h34l-5 12H27z M54 44l20-13 3 5-23 13z',
+  'M50 24l6 14 16 2-12 11 3 16-13-8-14 8 3-16-11-11 16-2z',
+  'M48 20Q69 33 58 45L69 36Q80 65 50 69Q22 65 35 36L42 47Q55 35 48 20',
+  'M50 22L72 45 50 69 28 45z M50 35L40 45 50 56 60 45z',
+  'M25 33L40 44 50 25 60 44 75 33 69 59H31z M32 63H68V68H32z'
+ ];
+ return `<svg viewBox="0 0 100 104" aria-hidden="true">
+ <path d="M27 60L16 100 33 94 43 103 53 64 57 103 68 94 84 100 72 60" fill="${color}"/>
+ <path d="M50 2L83 15 94 48 77 80 50 90 23 80 6 48 17 15Z" fill="${color}" stroke="#fff3cb" stroke-width="2"/>
+ <circle cx="50" cy="46" r="36" fill="#17232d"/><circle cx="50" cy="46" r="32" fill="none" stroke="${color}" stroke-dasharray="2 4"/>
+ <path fill="${color}" fill-rule="evenodd" d="${marks[i]}"/></svg>`;
+}
+function showGallery(){
+ clearTimeout(roundTimer);stopJump();stopSizzle();drag=null;screen='menu';state='ready';
+ hud.hidden=hint.hidden=true;overlay.hidden=false;$('returnGallery').hidden=true;
+ panel.classList.add('gallery');
+ panel.innerHTML=`<div class="eyebrow">Sizzle &amp; Flip · Preview only</div><h2>Kitchen showroom</h2>
+ <h3>Achievement badges</h3><div class="shelf">${ranks.slice(1).map(([n,title],i)=>`<div>${badge(i)}${title}<small>${n} rounds</small></div>`).join('')}</div>
+ <h3>Sausages</h3><div class="shelf" id="links"></div>
+ <h3>Frying pans</h3><div class="shelf" id="finishes"></div>
+ <footer><span id="pair"></span><button class="primary" id="tryPair">Try in round 1</button></footer>`;
+ function select(){
+  panel.querySelectorAll('[data-choice]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.choice)===(b.parentNode.id==='links'?skin:metal)));
+  $('pair').textContent=skins[skin][0]+' + '+pans[metal][0];
+ }
+ for(const list of [skins,pans])list.forEach(([name,,,,goal,,need],i)=>{
+  const pan=list===pans,b=document.createElement('button');
+  b.dataset.choice=i;
+  b.innerHTML=`<canvas width="360" height="152"></canvas>${name}<small>${goal?goal+' · '+need:'Starter'}</small>`;
+  const c=b.firstChild.getContext('2d');
+  if(pan){
+   c.translate(120,75);c.rotate(-.16);
+   paintPan({type:'pan',x:0,y:0,w:190},c,i);
+  }else{
+   c.translate(180,74);c.rotate(-.16);c.scale(3,3);
+   paintSausage(c,Array.from({length:9},(_,j)=>({x:j*8-32,y:Math.sin(j*.6)*3})),i);
+  }
+  b.onclick=()=>{if(pan)metal=i;else skin=i;select()};
+  $(pan?'finishes':'links').append(b);
+ });
+ select();panel.scrollTop=0;
+ $('tryPair').onclick=()=>{
+  panel.classList.remove('gallery');$('returnGallery').hidden=false;
+  startLevel(0);
+ };
+}
+if(showroom){
+ const back=document.createElement('button');back.id='returnGallery';back.textContent='Showroom';
+ back.onclick=showGallery;$('app').append(back);
+ $('scoreLabel').onclick=showGallery;
+ showGallery();
 }
 function frame(ts){const dt=(ts-last)/1000||0;last=ts;update(dt);render();requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
