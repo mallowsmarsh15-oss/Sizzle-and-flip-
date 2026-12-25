@@ -38,6 +38,26 @@ p{color:#d1c9bd;line-height:1.5;margin:10px auto 20px;max-width:420px}
 [hidden] {
   display: none !important;
 }
+.gold,.rating,.stats,.levelgrid small{color:#ffd477}
+.rating{font-size:38px;letter-spacing:5px}
+.stats,.rules{font-size:14px;line-height:1.6;margin:10px auto}
+.tabs,.rack{display:grid;gap:8px}
+.tabs{grid-template-columns:1fr 1fr;margin:14px 0}
+.rack button{display:grid;grid-template-columns:78px 1fr auto;align-items:center;gap:10px;text-align:left;padding:10px;font-size:14px}
+.rack button:disabled,#scoreLabel:disabled{opacity:1;cursor:default}
+.rack button:disabled{background:#20262b;color:#ced1d2}
+small{display:block;font-size:11px;margin-top:3px;color:#bec9cd}
+button[aria-pressed=true]{border-color:#ffd477;background:#493922;color:#ffe2a0}
+.sample{display:block;background:linear-gradient(var(--lo),var(--hi) 28%,var(--mid) 55%,var(--lo));box-shadow:0 5px 6px #0006;transform:rotate(-9deg)}
+.link{width:68px;height:20px;border-radius:20px;margin-left:4px}
+.link:after{content:'';display:block;height:100%;border-radius:inherit;background:repeating-linear-gradient(115deg,transparent 0 10px,#350c1766 11px 14px)}
+.plain:after{background:none}.pot{width:49px;height:22px;border-radius:8px 8px 23px 23px;position:relative}
+.pot:before,.pot:after{content:'';position:absolute}
+.pot:before{width:100%;height:9px;background:#171a22;border-radius:50%;border:2px solid var(--hi);top:-3px}
+.pot:after{left:100%;top:2px;width:27px;height:6px;background:var(--mid);border-radius:5px}
+.close{position:sticky;top:0;float:right;z-index:1;padding:8px 12px}
+#scoreLabel{white-space:nowrap}
+@media(max-width:590px){.topbar,.top-actions{gap:4px}.topbar{left:4px;right:4px}.topbar .pill,.top-actions button{font-size:11px;padding:5px}.panel{padding:14px}.overlay{padding:8px}.actions{gap:6px}.actions button{padding:8px}.rack button{grid-template-columns:70px 1fr auto;font-size:12px}}
 </style>
 </head>
 <body>
@@ -46,7 +66,7 @@ p{color:#d1c9bd;line-height:1.5;margin:10px auto 20px;max-width:420px}
 <div class="topbar" id="hud" hidden>
   <div class="pill" id="roundLabel">ROUND 1 / 100</div>
   <div class="top-actions">
-    <div class="pill" id="scoreLabel">BEST —</div>
+    <button class="pill" id="scoreLabel" aria-label="Streak, personal best and collection">BEST —</button>
     <button class="ghost" id="muteBtn" aria-label="Toggle sound">♪</button>
     <button class="ghost" id="retryBtn">↻ Retry</button>
   </div>
@@ -57,7 +77,7 @@ p{color:#d1c9bd;line-height:1.5;margin:10px auto 20px;max-width:420px}
   <div class="panel" id="panel">
     <div class="eyebrow">A tiny kitchen, a big flip</div>
     <h1>Sizzle<br><span style="color:#f4b84d">&amp;</span> Flip</h1>
-    <p>Flick a strip of sizzling bacon into the target. Find your angle, judge your power, and stick the landing.</p>
+    <p>Land on the gold mark. Chain clean flips to unlock new sausages and pans.</p>
     <div class="actions"><button class="primary" id="playBtn">Start cooking</button><button class="ghost" id="levelsBtn">Rounds</button></div>
     <div class="subtle">100 rounds · Touch or mouse · Progress saves on this device</div>
   </div>
@@ -181,17 +201,125 @@ function sizzlingSfx(){
 function showToast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),1300)}
 function saveProgress(){try{localStorage.setItem('sizzleFlipUnlocked',String(unlocked));localStorage.setItem('sizzleFlipBest',String(bestScore))}catch(e){storageOK=false}}
 try{unlocked=clamp(parseInt(localStorage.getItem('sizzleFlipUnlocked')||'1',10)||1,1,100);bestScore=parseInt(localStorage.getItem('sizzleFlipBest')||'0',10)||0}catch(e){storageOK=false}
-function startLevel(i){enableAudio();levelIndex=clamp(i,0,99);attempt=0;score=0;screen='game';overlay.hidden=true;hud.hidden=false;hint.hidden=false;hint.textContent=levels[levelIndex].style==='slingshot'?'Touch bacon, drag backwards, then release.':'Swipe in the direction you want the bacon to fly.';$('roundLabel').textContent=`ROUND ${levelIndex+1} / 100`;resetRound();$('scoreLabel').textContent=bestScore?`BEST ${bestScore}`:'BEST —'}
-function resetRound(){stopJump();stopSizzle();nextSpark=0;attempt++;state='ready';flightTime=0;settleTime=0;drag=null;particles=[];const start={x:145,y:370};bacon=[];for(let i=0;i<9;i++)bacon.push({x:start.x+i*8,y:start.y+Math.sin(i*.6)*3,vx:0,vy:0,ax:0,ay:0});launchStyle=levels[levelIndex].style;hint.textContent=launchStyle==='slingshot'?'Touch bacon, drag backwards, then release.':'Swipe in the direction you want the bacon to fly.'}
+// Only completed throws extend a streak. An unfinished throw breaks it on reload.
+const progressKey='sizzleFlipV2Collection';
+let records={},chain=0,longest=0,skin=0,metal=0,result='',roundTimer;
+const count=n=>Number.isSafeInteger(n)&&n>0?n:0;
+try{
+ const saved=JSON.parse(localStorage.getItem(progressKey)||'{}');
+ for(let i=0;i<levels.length;i++){
+  const r=saved.records && saved.records[i];
+  if(r && count(r.score))records[i]={score:r.score,stars:clamp(count(r.stars),1,3),center:!!r.center};
+ }
+ longest=count(saved.longest);
+ chain=Math.min(longest,count(saved.chain));
+ skin=count(saved.skin);metal=count(saved.metal);
+}catch(e){storageOK=false}
+function saveCollection(inFlight=false){
+ try{localStorage.setItem(progressKey,JSON.stringify({records,chain:inFlight?0:chain,longest,skin,metal}))}
+ catch(e){storageOK=false}
+}
+const stars=n=>'★'.repeat(n)+'☆'.repeat(3-n);
+const totalStars=()=>Object.values(records).reduce((sum,r)=>sum+r.stars,0);
+const clears=()=>unlocked-1+Number(!!records[99]);
+const ranks=[[0,'Rookie'],[10,'Skillet Scout'],[25,'Flip Artist'],[50,'Flame Keeper'],[75,'Pan Ace'],[100,'Kitchen Legend']];
+const rank=()=>ranks.filter(([goal])=>clears()>=goal).pop()[1];
+const centers=()=>Object.values(records).filter(r=>r.center).length;
+// Name, highlight, body, shadow, achievement, progress, goal.
+const skins=[
+ ['Original','#f3c09a','#b94f42','#5a211d'],
+ ['Tiger Stripe','#ffca67','#da5523','#632113','Rounds cleared',clears,1],
+ ['Wild Berry','#ffb2dc','#b03273','#461236','Landing streak',()=>longest,3],
+ ['Mint Twist','#c1ffe6','#18ac98','#084e54','Centers',centers,5],
+ ['Sunburst','#fff2a7','#ef971b','#8d3e05','Stars',totalStars,100]
+];
+const pans=[
+ ['Cast Iron','#b7c0bb','#697174','#111719'],
+ ['Copper Glow','#ffcb98','#ce6634','#7a311b','Stars',totalStars,3],
+ ['Blue Steel','#a9eaff','#348edd','#143a77','Rounds cleared',clears,10],
+ ['Royal Enamel','#efceff','#a070db','#492670','Landing streak',()=>longest,5],
+ ['Championship Gold','#fff5b0','#ffc029','#92540a','Rounds cleared',clears,100]
+];
+const earned=item=>!!item&&(!item[4]||item[5]()>=item[6]);
+if(!earned(skins[skin]))skin=0;
+if(!earned(pans[metal]))metal=0;
+function refreshStats(){
+ $('scoreLabel').textContent='🔥 '+chain+'   ·   Best '+(records[levelIndex]?.score||'—');
+ $('scoreLabel').disabled=state!=='ready';
+}
+function recordWin(){
+ const previousRank=rank();
+ const items=[...skins,...pans],locked=items.filter(item=>!earned(item));
+ const center=Math.abs(bacon[4].x-target().x)<=target().w*.1;
+ const rating=1+Number(attempt===1)+Number(center);
+ const old=records[levelIndex]||{score:0,stars:0};
+ records[levelIndex]={score:Math.max(score,old.score),stars:Math.max(rating,old.stars),center:center||!!old.center};
+ chain++;longest=Math.max(chain,longest);
+ unlocked=Math.max(unlocked,Math.min(100,levelIndex+2));
+ const prizes=locked.filter(earned).map(item=>item[0]);
+ if(previousRank!==rank())prizes.unshift(rank());
+ result=`<div class="rating">${stars(rating)}</div>
+ <div>${center?'Dead center!':'Aim for the gold mark'} · ${attempt===1?'First try!':'Replay for a first-try star'}</div>
+ <div class="stats">🔥 ${chain} in a row · Best streak ${longest}<br>${score>old.score?'New round best':'Round best'} · ${records[levelIndex].score}</div>
+ ${prizes.length?'<strong class="gold">Unlocked · '+prizes.join(' + ')+'</strong>':''}`;
+ saveCollection();refreshStats();
+}
+function collectionLink(){
+ const btn=document.createElement('button');
+ btn.textContent='Collection';btn.className='ghost';btn.id='collectionBtn';
+ panel.querySelector('.actions').append(btn);
+ btn.onclick=openCollection;
+}
+function openCollection(){
+ if(overlay.hidden && (state!=='ready'||drag))return;
+ const inGame=overlay.hidden,scroll=panel.scrollTop;
+ const previous=[...panel.childNodes];
+ overlay.hidden=false;
+ const title=document.createElement('div');
+ title.innerHTML=`<div class="eyebrow">${rank()}</div><h2>My collection</h2>
+ <div class="stats">★ ${totalStars()} / 300 · ${clears()} rounds · Best score ${bestScore||'—'}<br>🔥 ${chain} in a row · Record ${longest} · ${centers()} centers</div>
+ <p class="rules">Earn a star for landing, one for a first-try win and one for centering on gold. Keep your best rating per round. A miss breaks the streak.</p>
+ <div class="subtle">${ranks.slice(1).map(([n,title])=>(clears()>=n?"✓ ":"")+title+" · "+n).join("　")}</div>
+ <div class="tabs"><button>Sausages</button><button>Frying pans</button></div>
+ <div class="rack"></div><div class="subtle">${storageOK?'Choose an unlocked look. All handle the same.':'Progress may not persist in this browser'}</div>`;
+ const back=document.createElement('button');
+ back.className='ghost close';back.textContent='Done';
+ panel.replaceChildren(back,title);panel.scrollTop=0;
+ back.onclick=()=>{
+  panel.replaceChildren(...previous);overlay.hidden=inGame;panel.scrollTop=scroll;
+ };
+ const tabs=title.querySelectorAll('button'),rack=title.querySelector('.rack');
+ function display(list){
+  const pan=list===pans;
+  tabs.forEach((b,i)=>b.setAttribute('aria-pressed',i===Number(pan)));
+  rack.replaceChildren();
+  list.forEach((item,i)=>{
+   const [name,light,body,dark,goal,value,need]=item;
+   const active=(pan?metal:skin)===i;
+   const b=document.createElement('button');
+   b.disabled=!earned(item);b.setAttribute('aria-pressed',active);
+   b.innerHTML=`<span class="sample ${pan?'pot':i?'link':'link plain'}" style="--hi:${light};--mid:${body};--lo:${dark}"></span>
+    <span>${name}<small>${goal?goal+' · '+Math.min(value(),need)+' / '+need:'Starter'}</small></span>
+    <span class="gold">${active?'✓':b.disabled?'🔒':'Equip'}</span>`;
+   b.onclick=()=>{if(pan)metal=i;else skin=i;saveCollection();display(list)};
+   rack.append(b);
+  });
+ }
+ tabs[0].onclick=()=>display(skins);tabs[1].onclick=()=>display(pans);display(skins);
+}
+$('scoreLabel').onclick=openCollection;
+collectionLink();
+function startLevel(i){panel.scrollTop=0;enableAudio();levelIndex=clamp(i,0,99);attempt=0;score=0;screen='game';overlay.hidden=true;hud.hidden=false;hint.hidden=false;hint.textContent=levels[levelIndex].style==='slingshot'?'Touch the sausage, drag backwards, then release.':'Swipe in the direction you want the sausage to fly.';$('roundLabel').textContent=`ROUND ${levelIndex+1} / 100`;resetRound()}
+function resetRound(){clearTimeout(roundTimer);if(state==="flying"){chain=0;saveCollection()}stopJump();stopSizzle();nextSpark=0;attempt++;state='ready';refreshStats();flightTime=0;settleTime=0;drag=null;particles=[];const start={x:145,y:370};bacon=[];for(let i=0;i<9;i++)bacon.push({x:start.x+i*8,y:start.y+Math.sin(i*.6)*3,vx:0,vy:0,ax:0,ay:0});launchStyle=levels[levelIndex].style;hint.textContent=launchStyle==='slingshot'?'Touch the sausage, drag backwards, then release.':'Swipe in the direction you want the sausage to fly.'}
 function toWorld(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left-ox)/scale,y:(e.clientY-r.top-oy)/scale}}
-function pointerDown(e){if(drag||screen!=='game'||state!=='ready')return;const p=toWorld(e);if(p.x<75||p.x>260||p.y<290||p.y>445)return;e.preventDefault();if(canvas.setPointerCapture)canvas.setPointerCapture(e.pointerId);drag={id:e.pointerId,start:p,current:p,style:launchStyle};}
+function pointerDown(e){if(!overlay.hidden||drag||screen!=='game'||state!=='ready')return;const p=toWorld(e);if(p.x<75||p.x>260||p.y<290||p.y>445)return;e.preventDefault();if(canvas.setPointerCapture)canvas.setPointerCapture(e.pointerId);drag={id:e.pointerId,start:p,current:p,style:launchStyle};}
 function pointerMove(e){if(!drag||drag.id!==e.pointerId)return;drag.current=toWorld(e);e.preventDefault()}
 function pointerUp(e){if(!drag||drag.id!==e.pointerId)return;enableAudio();const end=toWorld(e),d={x:end.x-drag.start.x,y:end.y-drag.start.y};const style=drag.style;drag=null;e.preventDefault();if(Math.hypot(d.x,d.y)<18)return;
  let vx,vy;if(style==='slingshot'){vx=clamp(-d.x*5.0,180,760);vy=clamp(-d.y*5.0,-720,260);if(vx<200)vx=200}else{const len=Math.hypot(d.x,d.y);const power=clamp(len*3.3,220,790);vx=d.x/len*power;vy=d.y/len*power;if(vx<120){vx=120;vy=Math.min(vy,-180)}}
  launch(vx*levels[levelIndex].power,vy*levels[levelIndex].power);
 }
 canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',e=>{if(drag&&drag.id===e.pointerId)drag=null});
-function launch(vx,vy){if(state!=='ready')return;state='flying';flightTime=0;bacon.forEach((p,i)=>{p.vx=vx;p.vy=vy+(i-4)*7;p.ax=0;p.ay=0});playLaunchSound()}
+function launch(vx,vy){if(state!=='ready')return;state='flying';refreshStats();saveCollection(true);flightTime=0;bacon.forEach((p,i)=>{p.vx=vx;p.vy=vy+(i-4)*7;p.ax=0;p.ay=0});playLaunchSound()}
 function target(){return levels[levelIndex]}
 function surfaceY(x){const t=target();if(x>=t.x-t.w/2&&x<=t.x+t.w/2)return t.y;return 474}
 function emit(x,y,n=8){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,v=30+Math.random()*150;particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-35,life:.5+Math.random()*.5,r:2+Math.random()*4})}}
@@ -226,13 +354,13 @@ if(hit){
  if(state==='settled'){for(let i=0;i<bacon.length;i++){const p=bacon[i];p.y+=Math.sin(performance.now()/180+i*.65)*.035}}
  for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=260*dt;p.life-=dt;if(p.life<=0)particles.splice(i,1)}
 }
-function fail(){if(state!=='flying')return;state='failed';sfx(95,.18,'triangle',.03);showToast('Almost! Give it another flip.');setTimeout(()=>{if(screen==='game'&&state==='failed')resetRound()},950)}
-function win(){if(state!=='flying')return;state='won';score=Math.max(1,Math.round(1000/(1+attempt*.18)+Math.random()*35));bestScore=Math.max(bestScore,score);unlocked=Math.max(unlocked,Math.min(100,levelIndex+2));saveProgress();sfx(520,.22,'sine',.045);emit(target().x,target().y-22,28);setTimeout(()=>{if(screen==='game'&&state==='won')showWin()},650)}
-function showWin(){hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Perfectly plated</div><h2>Round ${levelIndex+1} cleared!</h2><p>Your bacon stuck the landing. Accuracy score: <strong style="color:#ffd477">${score}</strong></p><div class="actions"><button class="primary" id="nextBtn">${levelIndex===99?'Finish game':'Next round'}</button><button class="ghost" id="replayBtn">Replay</button><button class="ghost" id="menuBtn">Rounds</button></div>`;$('nextBtn').onclick=()=>{if(levelIndex===99)showComplete();else startLevel(levelIndex+1)};$('replayBtn').onclick=()=>startLevel(levelIndex);$('menuBtn').onclick=showLevels}
+function fail(){if(state!=='flying')return;state='failed';chain=0;refreshStats();saveCollection();sfx(95,.18,'triangle',.03);showToast('Almost! Give it another flip.');roundTimer=setTimeout(()=>{if(screen==='game'&&state==='failed')resetRound()},950)}
+function win(){if(state!=='flying')return;state='won';score=Math.max(1,Math.round(1000/(1+attempt*.18)+Math.random()*35));bestScore=Math.max(bestScore,score);recordWin();saveProgress();sfx(520,.22,'sine',.045);emit(target().x,target().y-22,28);roundTimer=setTimeout(()=>{if(screen==='game'&&state==='won')showWin()},650)}
+function showWin(){panel.scrollTop=0;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Perfectly plated</div><h2>Round ${levelIndex+1} cleared!</h2>${result}<p>Your bacon stuck the landing. Accuracy score: <strong style="color:#ffd477">${score}</strong></p><div class="actions"><button class="primary" id="nextBtn">${levelIndex===99?'Finish game':'Next round'}</button><button class="ghost" id="replayBtn">Replay</button><button class="ghost" id="menuBtn">Rounds</button></div>`;$('nextBtn').onclick=()=>{if(levelIndex===99)showComplete();else startLevel(levelIndex+1)};$('replayBtn').onclick=()=>startLevel(levelIndex);$('menuBtn').onclick=showLevels;collectionLink()}
 function showComplete(){panel.innerHTML=`<div class="eyebrow">Kitchen legend</div><h2>You flipped them all!</h2><p>One hundred rounds conquered. The kitchen is yours.</p><div class="actions"><button class="primary" id="againBtn">Play from round 1</button><button class="ghost" id="roundsBtn">Round select</button></div>`;$('againBtn').onclick=()=>startLevel(0);$('roundsBtn').onclick=showLevels}
-function showLevels(){screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Choose your challenge</div><h2>Round Select</h2><p>Unlocked rounds are ready to play. Clear a round to unlock the next.</p><div class="levelgrid">${levels.map((l,i)=>`<button data-level="${i}" ${i+1>unlocked?'disabled':''}>${i+1}${i+1<=unlocked?' ✓':' 🔒'}</button>`).join('')}</div><div class="actions"><button class="ghost" id="backBtn">Back</button></div>`;panel.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level));$('backBtn').onclick=showMenu}
-function showMenu(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">A tiny kitchen, a big flip</div><h1>Sizzle<br><span style="color:#f4b84d">&amp;</span> Flip</h1><p>Flick a strip of sizzling bacon into the target. Find your angle, judge your power, and stick the landing.</p><div class="actions"><button class="primary" id="playBtn">Continue cooking</button><button class="ghost" id="levelsBtn">Rounds</button></div><div class="subtle">100 rounds · Touch or mouse · ${storageOK?'Progress saved on this device':'Progress may not persist in this browser'}</div>`;$('playBtn').onclick=()=>startLevel(unlocked-1);$('levelsBtn').onclick=showLevels}
-$('playBtn').onclick=()=>startLevel(0);$('levelsBtn').onclick=showLevels;$('retryBtn').onclick=()=>resetRound();$('muteBtn').onclick=()=>{
+function showLevels(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Choose your challenge</div><h2>Round Select</h2><p>Unlocked rounds are ready to play. Clear a round to unlock the next.</p><div class="levelgrid">${levels.map((l,i)=>`<button data-level="${i}" ${i+1>unlocked?'disabled':''}>${i+1}${i+1<=unlocked?'<small>'+stars(records[i]?.stars||0)+'</small>':' 🔒'}</button>`).join('')}</div><div class="actions"><button class="ghost" id="backBtn">Back</button></div>`;panel.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level));$('backBtn').onclick=showMenu}
+function showMenu(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">A tiny kitchen, a big flip</div><h1>Sizzle<br><span style="color:#f4b84d">&amp;</span> Flip</h1><p>Land on the gold mark. Chain clean flips to unlock new sausages and pans.</p><div class="actions"><button class="primary" id="playBtn">Continue cooking</button><button class="ghost" id="levelsBtn">Rounds</button></div><div class="subtle">100 rounds · Touch or mouse · ${storageOK?'Progress saved on this device':'Progress may not persist in this browser'}</div>`;$('playBtn').onclick=()=>startLevel(unlocked-1);$('levelsBtn').onclick=showLevels;collectionLink()}
+$('playBtn').onclick=()=>startLevel(0);$('levelsBtn').onclick=showLevels;$('retryBtn').onclick=()=>{if(state!=='won'&&state!=='ready')resetRound()};$('muteBtn').onclick=()=>{
  if(soundOn && audioCtx && audioCtx.state==='running'){
   soundOn=false;
   stopJump();
@@ -266,13 +394,30 @@ function drawBackground(){const g=ctx.createLinearGradient(0,0,0,540);g.addColor
  // vignette
  const vg=ctx.createRadialGradient(480,260,120,480,260,590);vg.addColorStop(.55,'#0000');vg.addColorStop(1,'#080b0db0');ctx.fillStyle=vg;ctx.fillRect(0,0,960,540)}
 function drawPan(t){ctx.save();ctx.translate(t.x,t.y);
- if(t.type==='pan'){ctx.fillStyle='#111719';ctx.beginPath();ctx.moveTo(-t.w/2+10,0);ctx.quadraticCurveTo(-t.w/2,37,-t.w/2+25,43);ctx.lineTo(t.w/2-25,43);ctx.quadraticCurveTo(t.w/2,37,t.w/2-10,0);ctx.closePath();ctx.fill();const pg=ctx.createLinearGradient(0,-9,0,35);pg.addColorStop(0,'#7b8585');pg.addColorStop(.2,'#252d30');pg.addColorStop(1,'#090d10');ctx.fillStyle=pg;ctx.beginPath();ctx.ellipse(0,0,t.w/2,15,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#b7c0bb';ctx.lineWidth=4;ctx.beginPath();ctx.ellipse(0,-1,t.w/2,14,0,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#ffffff45';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(0,-3,t.w/2-7,9,0,Math.PI,Math.PI*2);ctx.stroke();const hg=ctx.createLinearGradient(t.w/2-5,0,t.w/2+110,0);hg.addColorStop(0,'#242a2c');hg.addColorStop(.5,'#697174');hg.addColorStop(1,'#252a2c');ctx.fillStyle=hg;roundedRect(ctx,t.w/2-5,-7,112,13,6);ctx.fill();ctx.fillStyle='#0c1114';roundedRect(ctx,t.w/2+85,-5,20,9,4);ctx.fill()}
+ if(t.type==='pan'){const [,rim,handle,shell]=pans[metal];ctx.fillStyle=shell;ctx.beginPath();ctx.moveTo(-t.w/2+10,0);ctx.quadraticCurveTo(-t.w/2,37,-t.w/2+25,43);ctx.lineTo(t.w/2-25,43);ctx.quadraticCurveTo(t.w/2,37,t.w/2-10,0);ctx.closePath();ctx.fill();const pg=ctx.createLinearGradient(0,-9,0,35);pg.addColorStop(0,'#7b8585');pg.addColorStop(.2,'#252d30');pg.addColorStop(1,metal?shell:'#090d10');ctx.fillStyle=pg;ctx.beginPath();ctx.ellipse(0,0,t.w/2,15,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle=rim;ctx.lineWidth=4;ctx.beginPath();ctx.ellipse(0,-1,t.w/2,14,0,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#ffffff45';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(0,-3,t.w/2-7,9,0,Math.PI,Math.PI*2);ctx.stroke();const hg=ctx.createLinearGradient(t.w/2-5,0,t.w/2+110,0);hg.addColorStop(0,'#242a2c');hg.addColorStop(.5,handle);hg.addColorStop(1,'#252a2c');ctx.fillStyle=hg;roundedRect(ctx,t.w/2-5,-7,112,13,6);ctx.fill();ctx.fillStyle='#0c1114';roundedRect(ctx,t.w/2+85,-5,20,9,4);ctx.fill()}
  else if(t.type==='plate'){ctx.fillStyle='#151a1c';ctx.beginPath();ctx.ellipse(0,8,t.w/2+8,24,0,0,Math.PI*2);ctx.fill();const pg=ctx.createLinearGradient(0,-20,0,28);pg.addColorStop(0,'#ffffff');pg.addColorStop(.55,'#c8d0cd');pg.addColorStop(1,'#737d7d');ctx.fillStyle=pg;ctx.beginPath();ctx.ellipse(0,0,t.w/2,23,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f7f1df';ctx.lineWidth=4;ctx.stroke();ctx.strokeStyle='#a4b0ad';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(0,0,t.w/2-16,14,0,0,Math.PI*2);ctx.stroke()}
  else{ctx.fillStyle='#4b2c19';roundedRect(ctx,-t.w/2,0,t.w,24,8);ctx.fill();const bg=ctx.createLinearGradient(0,0,0,22);bg.addColorStop(0,'#c58b4c');bg.addColorStop(1,'#704322');ctx.fillStyle=bg;roundedRect(ctx,-t.w/2+3,2,t.w-6,17,6);ctx.fill();for(let x=-t.w/2+12;x<t.w/2-5;x+=20){ctx.strokeStyle='#f0c17a55';ctx.beginPath();ctx.moveTo(x,5);ctx.lineTo(x+7,17);ctx.stroke()}}
  ctx.restore()}
 function drawObstacles(){for(const o of target().obstacles){ctx.save();ctx.translate(o.x,o.y);if(o.type==='spatula'){ctx.shadowColor='#0009';ctx.shadowBlur=12;ctx.fillStyle='#9da8a8';roundedRect(ctx,-5,-72,10,145,5);ctx.fill();ctx.fillStyle='#bfc8c4';ctx.beginPath();ctx.ellipse(0,-68,23,15,-.15,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#e9eeee';ctx.stroke()}else{ctx.shadowColor='#0008';ctx.shadowBlur=10;const g=ctx.createLinearGradient(-12,0,12,0);g.addColorStop(0,'#343c40');g.addColorStop(.5,'#c2a77c');g.addColorStop(1,'#343b3d');ctx.fillStyle=g;roundedRect(ctx,-12,-68,24,136,7);ctx.fill();ctx.fillStyle='#d9e0dc55';roundedRect(ctx,-8,-60,4,115,3);ctx.fill()}ctx.restore()}}
 function baconPath(points){ctx.beginPath();if(!points.length)return;const a=points[0];ctx.moveTo(a.x,a.y);for(let i=1;i<points.length-1;i++){const p=points[i],n=points[i+1];ctx.quadraticCurveTo(p.x,p.y,(p.x+n.x)/2,(p.y+n.y)/2)}const z=points[points.length-1];ctx.lineTo(z.x,z.y)}
 function drawBacon(){if(!bacon.length)return;ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+ if(skin){
+  const [,shine,body,edge]=skins[skin];
+  function layer(width,color,dy){
+   ctx.save();ctx.translate(0,dy);baconPath(bacon);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();ctx.restore()
+  }
+  layer(24,'#0008',8);layer(25,edge,0);layer(21,body,-1);layer(12,shine,-4);
+  layer(8,body,-2);
+  for(let i=1;i<8;i+=2){
+   const p=bacon[i],a=bacon[i-1],b=bacon[i+1];
+   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(b.y-a.y,b.x-a.x));
+   ctx.fillStyle=edge;ctx.strokeStyle=edge;ctx.lineWidth=3;ctx.beginPath();
+   if(skin===2){ctx.arc(0,0,3,0,Math.PI*2);ctx.fill()}
+   else{ctx.moveTo(-4,8);ctx.lineTo(4,-8);ctx.stroke()}
+   ctx.restore();
+  }
+  layer(2,'#ffffff88',-7);ctx.restore();return;
+ }
  // shadow
  ctx.save();ctx.translate(4,9);baconPath(bacon);ctx.strokeStyle='#0009';ctx.lineWidth=24;ctx.stroke();ctx.restore();
  const grad=ctx.createLinearGradient(0,-13,0,13);grad.addColorStop(0,'#f2b18a');grad.addColorStop(.2,'#b94f42');grad.addColorStop(.48,'#e18a70');grad.addColorStop(.7,'#a73e37');grad.addColorStop(1,'#f3c09a');
@@ -283,6 +428,10 @@ function drawBacon(){if(!bacon.length)return;ctx.save();ctx.lineCap='round';ctx.
 function drawAim(){if(!drag)return;const p=drag.current,s=drag.start;let vx,vy;if(drag.style==='slingshot'){vx=(s.x-p.x)*1.0;vy=(s.y-p.y)*1.0}else{vx=(p.x-s.x)*.85;vy=(p.y-s.y)*.85}const len=Math.hypot(vx,vy);if(len<8)return;ctx.save();ctx.setLineDash([7,8]);ctx.strokeStyle='#ffe2a2bb';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(bacon[4].x,bacon[4].y);let x=bacon[4].x,y=bacon[4].y,dx=clamp(vx*2.3,90,360),dy=clamp(vy*2.3,-260,180);ctx.moveTo(x,y);for(let i=1;i<=14;i++){const tt=i*.075;ctx.lineTo(x+dx*tt,y+dy*tt+475*tt*tt)}ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#ffd477';ctx.beginPath();ctx.arc(p.x,p.y,6,0,Math.PI*2);ctx.fill();ctx.restore()}
 function drawParticles(){for(const p of particles){ctx.globalAlpha=clamp(p.life,0,1);ctx.fillStyle='#ffd477';ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1}
 function render(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#171b20';ctx.fillRect(0,0,W,H);ctx.translate(ox,oy);ctx.scale(scale,scale);drawBackground();const t=target();drawObstacles();drawPan(t);
+ // Gold inlay marks the center bonus without changing the collision area.
+ ctx.save();ctx.translate(t.x,t.y);ctx.strokeStyle='#ffda76';ctx.lineWidth=3;
+ ctx.beginPath();ctx.ellipse(0,0,t.w*.1,5,0,0,Math.PI*2);ctx.stroke();
+ ctx.fillStyle='#fff2b8';ctx.beginPath();ctx.arc(0,0,2,0,Math.PI*2);ctx.fill();ctx.restore();
  // bacon starting pad
  if(state==='ready'&&!drag){ctx.fillStyle='#0005';ctx.beginPath();ctx.ellipse(180,397,72,10,0,0,Math.PI*2);ctx.fill()}
  drawBacon();drawAim();drawParticles();
