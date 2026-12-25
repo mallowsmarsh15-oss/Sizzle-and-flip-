@@ -14,14 +14,15 @@ body{position:fixed;inset:0}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .topbar{position:absolute;z-index:3;top:max(12px,env(safe-area-inset-top));left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));display:flex;align-items:center;justify-content:space-between;gap:10px;pointer-events:none}
 .pill{pointer-events:auto;border:1px solid #ffffff24;background:#171c21d9;box-shadow:0 8px 24px #0005;border-radius:999px;padding:9px 14px;font-size:clamp(12px,1.8vw,15px);font-weight:750;letter-spacing:.02em}
+.top-actions button{pointer-events:auto}
 .top-actions{display:flex;gap:8px}
 button{font:inherit;color:var(--ink);border:1px solid #ffffff2c;background:linear-gradient(180deg,#41484d,#292f34);border-radius:14px;padding:12px 17px;min-height:46px;font-weight:750;box-shadow:0 5px 0 #111820,0 9px 20px #0004;cursor:pointer;touch-action:manipulation}
 button:active{transform:translateY(3px);box-shadow:0 2px 0 #111820,0 5px 12px #0004}
 button.primary{background:linear-gradient(180deg,#ffd477,#e99b32);color:#332313;border:1px solid #ffe2a0}
 button.ghost{background:#20262bcc}
 button:disabled{opacity:.45}
-.overlay{position:absolute;z-index:5;inset:0;display:grid;place-items:center;padding:22px;background:linear-gradient(#10141955,#101419a8);backdrop-filter:blur(7px)}
-.panel{width:min(540px,94vw);max-height:90%;overflow:auto;background:linear-gradient(145deg,#343b40f5,#1c2227f7);border:1px solid #ffffff24;border-radius:26px;padding:clamp(22px,4vw,36px);box-shadow:0 25px 80px #0009;text-align:center}
+.overlay{position:absolute;z-index:5;inset:0;display:grid;grid-template-rows:minmax(0,1fr);place-items:center;padding:22px;background:linear-gradient(#10141955,#101419a8);backdrop-filter:blur(7px)}
+.panel{touch-action:pan-y;overscroll-behavior:contain;width:min(540px,94vw);max-height:90%;overflow:auto;background:linear-gradient(145deg,#343b40f5,#1c2227f7);border:1px solid #ffffff24;border-radius:26px;padding:clamp(22px,4vw,36px);box-shadow:0 25px 80px #0009;text-align:center}
 .eyebrow{color:var(--gold);font-size:12px;letter-spacing:.2em;text-transform:uppercase;font-weight:850}
 h1{font-size:clamp(38px,8vw,68px);line-height:.96;letter-spacing:-.06em;margin:12px 0 14px}
 h2{font-size:clamp(26px,5vw,40px);margin:9px 0}
@@ -95,24 +96,39 @@ const levels=Array.from({length:100},(_,i)=>{
 });
 function resize(){const r=canvas.getBoundingClientRect();W=r.width;H=r.height;dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);scale=Math.min(W/W0,H/H0);ox=(W-W0*scale)/2;oy=(H-H0*scale)/2;ctx.setTransform(dpr,0,0,dpr,0,0)}
 addEventListener('resize',resize);resize();
-function roundedRect(c,x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,r)}
+function roundedRect(c,x,y,w,h,r){c.beginPath();
+ if(c.roundRect){c.roundRect(x,y,w,h,r);return}
+ r=Math.min(r,w/2,h/2);
+ c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);
+ c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()
+}
 function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
 function noise(x,y){return (Math.sin(x*12.9898+y*78.233)*43758.5453)%1}
-function sfx(freq=180,dur=.09,type='sine',vol=.035){if(!soundOn)return;try{audioCtx ||= new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.setValueAtTime(freq,audioCtx.currentTime);o.frequency.exponentialRampToValueAtTime(Math.max(40,freq*.55),audioCtx.currentTime+dur);g.gain.setValueAtTime(vol,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+dur);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+dur)}catch(e){}}
-function sizzlingSfx(){if(!soundOn)return;try{audioCtx ||= new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();const duration=.72,buffer=audioCtx.createBuffer(1,Math.floor(audioCtx.sampleRate*duration),audioCtx.sampleRate),data=buffer.getChannelData(0);for(let i=0;i<data.length;i++){const fade=Math.min(1,i/(audioCtx.sampleRate*.06), (data.length-i)/(audioCtx.sampleRate*.18));data[i]=(Math.random()*2-1)*fade*.22;}const src=audioCtx.createBufferSource(),filter=audioCtx.createBiquadFilter(),gain=audioCtx.createGain();src.buffer=buffer;filter.type=' bandpass'.trim();filter.frequency.value=2600;filter.Q.value=.7;gain.gain.setValueAtTime(.0001,audioCtx.currentTime);gain.gain.linearRampToValueAtTime(.12,audioCtx.currentTime+.035);gain.gain.exponentialRampToValueAtTime(.0001,audioCtx.currentTime+duration);src.connect(filter);filter.connect(gain);gain.connect(audioCtx.destination);src.start();src.stop(audioCtx.currentTime+duration);}catch(e){}}
+// Safari requires audio activation during a user gesture.
+function enableAudio(){
+ if(!soundOn)return;
+ try{
+  if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  if(audioCtx.state!=='running')audioCtx.resume().catch(()=>{});
+ }catch(e){/* Audio is optional. */}
+}
+let nextSpark=0,sizzle=null;
+function stopSizzle(){if(sizzle){sizzle.stop();sizzle=null}}
+function sfx(freq=180,dur=.09,type='sine',vol=.035){if(!soundOn)return;try{if(!audioCtx)return;const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.setValueAtTime(freq,audioCtx.currentTime);o.frequency.exponentialRampToValueAtTime(Math.max(40,freq*.55),audioCtx.currentTime+dur);g.gain.setValueAtTime(vol,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+dur);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+dur)}catch(e){}}
+function sizzlingSfx(){if(!soundOn)return;try{if(!audioCtx)return;stopSizzle();const duration=.18,buffer=audioCtx.createBuffer(1,Math.floor(audioCtx.sampleRate*duration),audioCtx.sampleRate),data=buffer.getChannelData(0);for(let i=0;i<data.length;i++){const fade=Math.min(1,i/(audioCtx.sampleRate*.004), (data.length-i)/(audioCtx.sampleRate*.04));data[i]=(Math.random()*2-1)*fade*.22;}const src=audioCtx.createBufferSource(),filter=audioCtx.createBiquadFilter(),gain=audioCtx.createGain();src.buffer=buffer;filter.type='bandpass';filter.frequency.value=2600;filter.Q.value=.7;gain.gain.setValueAtTime(.0001,audioCtx.currentTime);gain.gain.linearRampToValueAtTime(.12,audioCtx.currentTime+.005);gain.gain.exponentialRampToValueAtTime(.0001,audioCtx.currentTime+duration);src.connect(filter);filter.connect(gain);gain.connect(audioCtx.destination);sizzle=src;src.start();src.stop(audioCtx.currentTime+duration);}catch(e){}}
 function showToast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),1300)}
 function saveProgress(){try{localStorage.setItem('sizzleFlipUnlocked',String(unlocked));localStorage.setItem('sizzleFlipBest',String(bestScore))}catch(e){storageOK=false}}
 try{unlocked=clamp(parseInt(localStorage.getItem('sizzleFlipUnlocked')||'1',10)||1,1,100);bestScore=parseInt(localStorage.getItem('sizzleFlipBest')||'0',10)||0}catch(e){storageOK=false}
-function startLevel(i){levelIndex=clamp(i,0,99);attempt=0;score=0;screen='game';overlay.hidden=true;hud.hidden=false;hint.hidden=false;hint.textContent=levels[levelIndex].style==='slingshot'?'Touch bacon, drag backwards, then release.':'Swipe in the direction you want the bacon to fly.';$('roundLabel').textContent=`ROUND ${levelIndex+1} / 100`;resetRound();$('scoreLabel').textContent=bestScore?`BEST ${bestScore}`:'BEST —'}
-function resetRound(){attempt++;state='ready';flightTime=0;settleTime=0;drag=null;particles=[];const start={x:145,y:370};bacon=[];for(let i=0;i<9;i++)bacon.push({x:start.x+i*8,y:start.y+Math.sin(i*.6)*3,vx:0,vy:0,ax:0,ay:0});launchStyle=levels[levelIndex].style;hint.textContent=launchStyle==='slingshot'?'Touch bacon, drag backwards, then release.':'Swipe in the direction you want the bacon to fly.'}
+function startLevel(i){enableAudio();levelIndex=clamp(i,0,99);attempt=0;score=0;screen='game';overlay.hidden=true;hud.hidden=false;hint.hidden=false;hint.textContent=levels[levelIndex].style==='slingshot'?'Touch bacon, drag backwards, then release.':'Swipe in the direction you want the bacon to fly.';$('roundLabel').textContent=`ROUND ${levelIndex+1} / 100`;resetRound();$('scoreLabel').textContent=bestScore?`BEST ${bestScore}`:'BEST —'}
+function resetRound(){stopSizzle();nextSpark=0;attempt++;state='ready';flightTime=0;settleTime=0;drag=null;particles=[];const start={x:145,y:370};bacon=[];for(let i=0;i<9;i++)bacon.push({x:start.x+i*8,y:start.y+Math.sin(i*.6)*3,vx:0,vy:0,ax:0,ay:0});launchStyle=levels[levelIndex].style;hint.textContent=launchStyle==='slingshot'?'Touch bacon, drag backwards, then release.':'Swipe in the direction you want the bacon to fly.'}
 function toWorld(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left-ox)/scale,y:(e.clientY-r.top-oy)/scale}}
-function pointerDown(e){if(screen!=='game'||state!=='ready')return;const p=toWorld(e);if(p.x<75||p.x>260||p.y<290||p.y>445)return;e.preventDefault();canvas.setPointerCapture?.(e.pointerId);drag={start:p,current:p,style:launchStyle};}
-function pointerMove(e){if(!drag)return;drag.current=toWorld(e);e.preventDefault()}
-function pointerUp(e){if(!drag)return;const end=toWorld(e),d={x:end.x-drag.start.x,y:end.y-drag.start.y};const style=drag.style;drag=null;e.preventDefault();if(Math.hypot(d.x,d.y)<18)return;
+function pointerDown(e){if(drag||screen!=='game'||state!=='ready')return;const p=toWorld(e);if(p.x<75||p.x>260||p.y<290||p.y>445)return;e.preventDefault();if(canvas.setPointerCapture)canvas.setPointerCapture(e.pointerId);drag={id:e.pointerId,start:p,current:p,style:launchStyle};}
+function pointerMove(e){if(!drag||drag.id!==e.pointerId)return;drag.current=toWorld(e);e.preventDefault()}
+function pointerUp(e){if(!drag||drag.id!==e.pointerId)return;enableAudio();const end=toWorld(e),d={x:end.x-drag.start.x,y:end.y-drag.start.y};const style=drag.style;drag=null;e.preventDefault();if(Math.hypot(d.x,d.y)<18)return;
  let vx,vy;if(style==='slingshot'){vx=clamp(-d.x*5.0,180,760);vy=clamp(-d.y*5.0,-720,260);if(vx<200)vx=200}else{const len=Math.hypot(d.x,d.y);const power=clamp(len*3.3,220,790);vx=d.x/len*power;vy=d.y/len*power;if(vx<120){vx=120;vy=Math.min(vy,-180)}}
  launch(vx*levels[levelIndex].power,vy*levels[levelIndex].power);
 }
-canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',()=>drag=null);
+canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',e=>{if(drag&&drag.id===e.pointerId)drag=null});
 function launch(vx,vy){if(state!=='ready')return;state='flying';flightTime=0;bacon.forEach((p,i)=>{p.vx=vx;p.vy=vy+(i-4)*7;p.ax=0;p.ay=0});sfx(240,.13,'triangle',.045)}
 function target(){return levels[levelIndex]}
 function surfaceY(x){const t=target();if(x>=t.x-t.w/2&&x<=t.x+t.w/2)return t.y;return 474}
@@ -124,12 +140,17 @@ function update(dt){dt=Math.min(dt,.025);if(screen!=='game')return;
  // approximate obstacle collisions
  for(const o of target().obstacles){for(const p of bacon){if(p.x>o.x-o.w/2-5&&p.x<o.x+o.w/2+5&&p.y>o.y-70&&p.y<o.y+70){p.vx*=-.48;p.vy=-Math.abs(p.vy)*.55;p.x+=p.vx*dt*2;emit(p.x,p.y,2)}}}
  // target and counter collisions, segment contacts
- let hit=false;const t=target();for(const p of bacon){if(p.y>t.y-8&&p.y<t.y+28&&p.x>t.x-t.w/2-5&&p.x<t.x+t.w/2+5&&p.vy>0){p.y=t.y-8;p.vy=-p.vy*.22;p.vx*=.78;hit=true}}
+ let hit=false,skid=null;const t=target();for(const p of bacon){if(p.y>t.y-8&&p.y<t.y+28&&p.x>t.x-t.w/2-5&&p.x<t.x+t.w/2+5&&p.vy>0){if(t.type==='pan'&&Math.abs(p.vx)>20&&!skid)skid=p;
+ p.y=t.y-8;p.vy=-p.vy*.22;p.vx*=.78;hit=true}}
 if(hit){
+  if(skid && flightTime>=nextSpark){
+    emit(skid.x,t.y-12,12);
+    sizzlingSfx();
+    nextSpark=flightTime+.15;
+  }
   settleTime+=dt;
   if(settleTime===dt){
-    emit(t.x,t.y-12,12);
-    sizzlingSfx();
+    if(t.type!=='pan')emit(t.x,t.y-12,12);
     sfx(120,.2,'sawtooth',.035);
   }
 }else{
@@ -148,8 +169,8 @@ function win(){if(state!=='flying')return;state='won';score=Math.max(1,Math.roun
 function showWin(){hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Perfectly plated</div><h2>Round ${levelIndex+1} cleared!</h2><p>Your bacon stuck the landing. Accuracy score: <strong style="color:#ffd477">${score}</strong></p><div class="actions"><button class="primary" id="nextBtn">${levelIndex===99?'Finish game':'Next round'}</button><button class="ghost" id="replayBtn">Replay</button><button class="ghost" id="menuBtn">Rounds</button></div>`;$('nextBtn').onclick=()=>{if(levelIndex===99)showComplete();else startLevel(levelIndex+1)};$('replayBtn').onclick=()=>startLevel(levelIndex);$('menuBtn').onclick=showLevels}
 function showComplete(){panel.innerHTML=`<div class="eyebrow">Kitchen legend</div><h2>You flipped them all!</h2><p>One hundred rounds conquered. The kitchen is yours.</p><div class="actions"><button class="primary" id="againBtn">Play from round 1</button><button class="ghost" id="roundsBtn">Round select</button></div>`;$('againBtn').onclick=()=>startLevel(0);$('roundsBtn').onclick=showLevels}
 function showLevels(){screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Choose your challenge</div><h2>Round Select</h2><p>Unlocked rounds are ready to play. Clear a round to unlock the next.</p><div class="levelgrid">${levels.map((l,i)=>`<button data-level="${i}" ${i+1>unlocked?'disabled':''}>${i+1}${i+1<=unlocked?' ✓':' 🔒'}</button>`).join('')}</div><div class="actions"><button class="ghost" id="backBtn">Back</button></div>`;panel.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level));$('backBtn').onclick=showMenu}
-function showMenu(){screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">A tiny kitchen, a big flip</div><h1>Sizzle<br><span style="color:#f4b84d">&amp;</span> Flip</h1><p>Flick a strip of sizzling bacon into the target. Find your angle, judge your power, and stick the landing.</p><div class="actions"><button class="primary" id="playBtn">Continue cooking</button><button class="ghost" id="levelsBtn">Rounds</button></div><div class="subtle">100 rounds · Touch or mouse · ${storageOK?'Progress saved on this device':'Progress may not persist in this browser'}</div>`;$('playBtn').onclick=()=>startLevel(Math.min(unlocked-1,9));$('levelsBtn').onclick=showLevels}
-$('playBtn').onclick=()=>startLevel(0);$('levelsBtn').onclick=showLevels;$('retryBtn').onclick=()=>resetRound();$('muteBtn').onclick=()=>{soundOn=!soundOn;$('muteBtn').textContent=soundOn?'♪':'♪̸';showToast(soundOn?'Sound on':'Sound muted')};
+function showMenu(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">A tiny kitchen, a big flip</div><h1>Sizzle<br><span style="color:#f4b84d">&amp;</span> Flip</h1><p>Flick a strip of sizzling bacon into the target. Find your angle, judge your power, and stick the landing.</p><div class="actions"><button class="primary" id="playBtn">Continue cooking</button><button class="ghost" id="levelsBtn">Rounds</button></div><div class="subtle">100 rounds · Touch or mouse · ${storageOK?'Progress saved on this device':'Progress may not persist in this browser'}</div>`;$('playBtn').onclick=()=>startLevel(unlocked-1);$('levelsBtn').onclick=showLevels}
+$('playBtn').onclick=()=>startLevel(0);$('levelsBtn').onclick=showLevels;$('retryBtn').onclick=()=>resetRound();$('muteBtn').onclick=()=>{soundOn=!soundOn;if(soundOn)enableAudio();else stopSizzle();$('muteBtn').textContent=soundOn?'♪':'♪̸';showToast(soundOn?'Sound on':'Sound muted')};
 function drawBackground(){const g=ctx.createLinearGradient(0,0,0,540);g.addColorStop(0,'#51585b');g.addColorStop(.55,'#353c3f');g.addColorStop(1,'#20272a');ctx.fillStyle=g;ctx.fillRect(0,0,960,540);
  // glossy deep-red ceramic tile backsplash; tiles fill the wall and stop exactly at the counter edge
  const wall=ctx.createLinearGradient(0,0,0,450);wall.addColorStop(0,'#4b0000');wall.addColorStop(.52,'#760000');wall.addColorStop(1,'#310000');ctx.fillStyle=wall;ctx.fillRect(0,0,960,450);
