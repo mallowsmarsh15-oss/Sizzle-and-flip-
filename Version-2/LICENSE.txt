@@ -1,0 +1,14 @@
+Sizzle & Flip — Version 2
+
+All rights reserved.
+
+The respective rights holders retain all rights in the original game code,
+artwork, 3D models, audio, text and other original content in this directory.
+No MIT license is granted for those materials. Except as permitted by
+applicable law or the terms of the hosting platform, copying, modifying,
+redistributing or commercially using them requires permission from the
+relevant rights holders.
+
+Third-party components remain subject to their own licenses. The MIT notice
+in THREE-LICENSE.txt applies to Three.js and its included add-ons in
+inspect.min.js. It does not license the game as a whole.
