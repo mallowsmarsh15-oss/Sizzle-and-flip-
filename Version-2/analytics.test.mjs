@@ -1,0 +1,43 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const src=fs.readFileSync(new URL('./index.html',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0];
+const statsKey='sizzleFlipV2Stats';
+function game(data={},search='',deny=false) {
+ const el=()=>({hidden:false,style:{},classList:{add(){},remove(){}},getContext:()=>({setTransform(){}}),getBoundingClientRect:()=>({width:960,height:540}),addEventListener(){},setAttribute(){},append(){},querySelector(){return this},insertAdjacentHTML(){},replaceChildren(){},childNodes:[],querySelectorAll:()=>[]});
+ const nodes={};
+ const storage={getItem(k){if(deny)throw Error();return data[k]},setItem(k,v){if(deny)throw Error();data[k]=v}};
+ const context={Image:class{},location:{search},URLSearchParams,localStorage:storage,document:{getElementById:id=>nodes[id]??=el(),createElement:el,addEventListener(){}},devicePixelRatio:1,window:{},performance,addEventListener(){},requestAnimationFrame(){},setTimeout(){},clearTimeout(){},console};
+ // Expose game functions only inside this test, without modifying the shipped runtime.
+ vm.runInNewContext(src.replace(/\}\)\(\);\s*$/, 'globalThis.api={startLevel,launch,update,win,fail,resetRound,state:()=>state,stats:()=>playStats};})();'),context);
+ return {...context.api,data,rows:()=>JSON.parse(data[statsKey]).rows};
+}
+const g=game();
+g.startLevel(0);
+g.launch(200,-120);g.launch(200,-120);
+for(let i=0;i<360;i++)g.update(1/60);
+assert.equal(g.state(),'failed');
+g.fail();g.resetRound();g.resetRound();
+assert.equal(g.rows()[1].flips,1);
+g.launch(200,-150);g.resetRound();
+g.launch(600,-450);g.win();g.win();
+g.startLevel(0,true);g.launch(600,-450);g.win();
+assert.deepEqual(g.rows()[1],{sessions:1,starts:2,flips:4,misses:1,clears:2,first:1,replays:1,cancels:1});
+g.startLevel(99);assert.equal(g.rows()[100].sessions,0);
+const g2=game(g.data);g2.startLevel(99);assert.equal(g2.rows()[100].sessions,1);
+const off=game({[statsKey]:'{"enabled":false,"rows":{}}'});off.startLevel(0);off.launch(500,-450);off.fail();assert.deepEqual(off.rows(),{});
+const blocked=game({},'',true);blocked.startLevel(0);blocked.launch(500,-450);blocked.win();assert.equal(blocked.state(),'won');
+const damaged=game({[statsKey]:'bad json'});damaged.startLevel(0);assert.equal(damaged.rows()[1].starts,1);
+console.log('Passed gameplay counters, reset, replay, new page, round 100, off, blocked storage and bad data');
+const hit=game();hit.startLevel(0);hit.launch(528,-475);
+for(let i=0;i<330;i++)hit.update(1/60);
+assert.equal(hit.state(),'won');
+assert.equal(hit.rows()[1].first,1);
+const file={size:80,text:async()=>'round,sessions,starts,flips,misses,clears,first,replays,cancels\r\n1,1,2,5,2,2,1,1,1\r\n'};
+const merged=await g.stats().combine([file,file]);
+assert.equal(merged[1].flips,10);
+assert.equal(merged[1].first,2);
+assert.equal(g.rows()[1].flips,4);
+await assert.rejects(g.stats().combine([{size:10,text:async()=>'not a report'}]));
+await assert.rejects(g.stats().combine([{size:100,text:async()=>(await file.text()).replace('1,1,2','200,1,2')}]));
+console.log('Passed simulated landing and CSV aggregation, isolation and validation');

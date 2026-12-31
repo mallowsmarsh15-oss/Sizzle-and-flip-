@@ -128,6 +128,25 @@ button[aria-pressed=true]{border-color:#ffd477;background:#493922;color:#ffe2a0}
 .tasting{text-align:left;line-height:1.55;font-size:15px;color:#f6ead8}
 .tasting h4{font-size:12px;text-transform:uppercase;letter-spacing:.13em;color:#ffcd75;margin:12px 0 4px}
 .turntable.food .flavor{max-width:560px}
+button.playStats{display:block;margin:3px auto 0;background:none;box-shadow:none;border:none;color:var(--gold);font-size:14px;padding:6px 12px}
+.playReport{font-size:14px;font-variant-numeric:tabular-nums}
+.playReport h2{font-size:32px}
+.playReport label{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;cursor:pointer;font-weight:700}
+.playReport input[type=checkbox]{width:20px;height:20px;accent-color:var(--gold)}
+.playReport p{margin:12px auto}
+.playReport .note{font-size:13px;color:#cec9c2;line-height:1.5;margin:4px auto 12px;max-width:370px}
+.countGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:14px auto}
+.countGrid div{background:#171c21b0;border-radius:10px;padding:10px}
+.countGrid b{display:block;color:#ffd477;font-size:23px}
+.playReport table{border-collapse:collapse;width:100%;margin:12px 0}
+.playReport td,.playReport th{padding:9px 0;border-bottom:1px solid #ffffff23;text-align:right}
+.playReport th:first-child{text-align:left}
+.playReport thead{color:#ffd477}
+.playReport footer{position:sticky;bottom:0;background:#20262b;padding:10px 0 14px;margin-top:12px;border-radius:14px}
+#clearCheck{padding:18px 0}
+.playReport summary{color:#ffd477;cursor:pointer;padding:16px 0}
+.playReport input[type=file]{max-width:100%;font-size:14px}
+#localStats{margin-top:14px}
 </style>
 </head>
 <body>
@@ -270,6 +289,148 @@ function sizzlingSfx(){
 }
 function showToast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),1300)}
 const showroom=new URLSearchParams(location.search).has('showroom');
+// Aggregate counters only. Neither a device identifier nor an event history is needed.
+function createPlayStats(){
+ const key='sizzleFlipV2Stats', fields=['sessions','starts','flips','misses','clears','first','replays','cancels'];
+ const empty=()=>Object.fromEntries(fields.map(k=>[k,0]));
+ let rows={},enabled=true,persistent=true,playing=false,round=0;
+ try{
+  const saved=JSON.parse(localStorage.getItem(key)||'{}');
+  enabled=saved?.enabled!==false;
+  for(let n=1;n<=100;n++){
+   const r=saved?.rows?.[n];
+   if(r && fields.every(k=>Number.isSafeInteger(r[k]) && r[k]>=0))
+    rows[n]=Object.fromEntries(fields.map(k=>[k,r[k]]));
+  }
+ }catch{persistent=false}
+ function persist(){
+  try{localStorage.setItem(key,JSON.stringify({enabled,rows}));persistent=true}
+  catch{persistent=false}
+ }
+ function record(event,n,extra){
+  if(!enabled)return;
+  if(event==='starts')round=n;
+  if(!round||round!==n)return;
+  const r=rows[n]||(rows[n]=empty());
+  r[event]++;
+  if(event==='starts'){
+   if(!playing){r.sessions++;playing=true}
+   if(extra)r.replays++;
+  }
+  if(event==='clears' && extra)r.first++;
+  persist();
+ }
+ // Read only our numeric export format. Combined results stay in memory.
+ async function combine(files){
+  const combined={};
+  if(!files.length||files.length>100)throw Error();
+  for(const file of files){
+   if(file.size>32000)throw Error();
+   const lines=(await file.text()).trim().split(/\r?\n/);
+   if(lines.shift()!==['round',...fields].join(',')||!lines.length||lines.length>100)throw Error();
+   const seen=new Set();
+   for(const line of lines){
+    const cells=line.split(',');
+    if(cells.length!==fields.length+1||cells.some(c=>!/^\d{1,10}$/.test(c)))throw Error();
+    const [n,...values]=cells.map(Number);
+    if(n<1||n>100||seen.has(n))throw Error();
+    seen.add(n);
+    const r=combined[n]||(combined[n]=empty());
+    fields.forEach((k,i)=>r[k]+=values[i]);
+   }
+  }
+  return combined;
+ }
+ function totals(data){
+  const t=empty();
+  for(const row of Object.values(data))for(const k of fields)t[k]+=row[k];
+  return t;
+ }
+ function csv(data){
+  const lines=[['round',...fields],...Object.entries(data).map(([n,r])=>[n,...fields.map(k=>r[k])])];
+  const url=URL.createObjectURL(new Blob([lines.map(a=>a.join(',')).join('\r\n')+'\r\n'],{type:'text/csv'}));
+  const a=document.createElement('a');
+  a.href=url;a.download=data===rows?'sizzle-flip-v2-stats.csv':'sizzle-flip-v2-combined.csv';document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+ }
+ function open(){
+  const prior=[...panel.childNodes],scroll=panel.scrollTop;
+  const report=document.createElement('section');
+  report.className='playReport';
+  const gallery=panel.classList.contains("gallery");
+  panel.classList.remove("gallery");
+  panel.replaceChildren(report);panel.scrollTop=0;
+  let preview=null,fileCount=0;
+  function draw(){
+   const data=preview||rows;
+   const t=totals(data),rate=r=>r.flips?Math.round(100*r.clears/r.flips)+'%':'—';
+   report.innerHTML=`
+    <div class="eyebrow">${preview?fileCount+' CSV reports':'This browser only'}</div>
+    <h2>Play stats</h2>
+    <div class="countGrid">
+     <div><b>${t.sessions}</b>Sessions</div><div><b>${t.flips}</b>Flips</div>
+     <div><b>${t.clears}</b>Clears</div><div><b>${rate(t)}</b>Hit rate</div>
+    </div>
+    <p>Misses · ${t.misses} &nbsp; Cancelled flips · ${t.cancels}<br>First-try wins · ${t.first} &nbsp; Replays · ${t.replays}</p>
+    <div ${preview?'hidden':''}><label><input type="checkbox" id="keepStats" ${enabled?'checked':''}> Count rounds on this device</label>
+    <div class="note">${persistent?'No names or player IDs.':'Storage unavailable. Changes may only last until you reload.'} No stats are sent online.</div></div>
+    ${t.starts?`<table><thead><tr><th>Round</th><th>Starts</th><th>Flips</th><th>Clears</th><th>Hit %</th></tr></thead>
+     <tbody>${Object.entries(data).map(([n,r])=>`<tr><th>${n}</th><td>${r.starts}</td><td>${r.flips}</td><td>${r.clears}</td><td>${rate(r)}</td></tr>`).join('')}</tbody></table>`
+     :'<p>Start a round with counting on to see its results here.</p>'}
+    <div class="note">A session starts on the first round after loading the game. A flip counts when you release a throw. Retrying midair cancels it.</div>
+    <div class="actions"><button class="ghost" id="saveStats" ${t.starts?'':'disabled'}>Save CSV</button>
+     <button class="ghost" id="clearStats" ${preview?'hidden':''} ${t.starts?'':'disabled'}>Clear stats</button></div>
+    <div id="clearCheck" hidden>Clear these numbers? Your scores and unlocks will stay.
+     <div class="actions"><button id="cancelClear">Cancel</button><button id="yesClear">Clear numbers</button></div></div>
+    <div ${preview?'hidden':''}>
+     <details><summary>Combine playtest reports</summary>
+      <p>Choose up to 100 CSVs. Use only the latest export from each browser. The preview stays here and won’t change your stats.</p>
+      <input type="file" aria-label="Select playtest CSV files" id="playFiles" accept=".csv,text/csv" multiple>
+      <div role="status" id="fileNote"></div></details>
+    </div>
+    <button id="localStats" ${preview?'':'hidden'}>Back to my stats</button>
+    <footer><button id="closeStats" class="primary">Done</button></footer>`;
+   $('keepStats').onchange=e=>{
+    enabled=e.target.checked;round=0;
+    persist();draw();
+   };
+   $('saveStats').onclick=()=>csv(data);
+   $('localStats').onclick=()=>{preview=null;draw();panel.scrollTop=0};
+   $('playFiles').onchange=async e=>{
+    const input=e.target,files=Array.from(input.files);
+    if(!files.length)return;
+    input.disabled=true;
+    try{
+     const result=await combine(files);
+     if(!input.isConnected)return;
+     preview=result;fileCount=files.length;draw();panel.scrollTop=0;
+    }catch{
+     if(!input.isConnected)return;
+     input.disabled=false;input.value='';
+     $('fileNote').textContent='Choose up to 100 unedited Sizzle & Flip CSVs.';
+    }
+   };
+   $('clearStats').onclick=()=>{$('clearCheck').hidden=false;$('clearCheck').scrollIntoView({block:'center'})};
+   $('cancelClear').onclick=()=>{$('clearCheck').hidden=true};
+   $('yesClear').onclick=()=>{rows={};playing=false;round=0;persist();draw()};
+   $('closeStats').onclick=()=>{if(gallery)panel.classList.add("gallery");panel.replaceChildren(...prior);panel.scrollTop=scroll};
+  }
+  draw();
+ }
+ function link(){
+  const btn=document.createElement('button');
+  btn.className='playStats';btn.textContent='Play stats & privacy';
+  btn.onclick=open;
+  const footer=panel.querySelector("footer");
+  if(footer)footer.before(btn);else panel.append(btn);
+ }
+ return {record,link,combine};
+}
+let playStats;
+if(!showroom){try{playStats=createPlayStats()}catch{}}
+function track(event,extra=false){
+ try{playStats?.record(event,levelIndex+1,extra)}catch{}
+}
 function saveProgress(){if(showroom)return;try{localStorage.setItem('sizzleFlipUnlocked',String(unlocked));localStorage.setItem('sizzleFlipBest',String(bestScore))}catch(e){storageOK=false}}
 try{unlocked=clamp(parseInt(localStorage.getItem('sizzleFlipUnlocked')||'1',10)||1,1,100);bestScore=parseInt(localStorage.getItem('sizzleFlipBest')||'0',10)||0}catch(e){storageOK=false}
 // Only completed throws extend a streak. An unfinished throw breaks it on reload.
@@ -390,6 +551,7 @@ function collectionLink(){
  btn.textContent='Collection';btn.className='ghost';btn.id='collectionBtn';
  panel.querySelector('.actions').append(btn);
  btn.onclick=openCollection;
+ try{playStats?.link()}catch{}
 }
 const badges=ranks.slice(1).map(([goal,name])=>[name,null,null,null,'Rounds cleared',clears,goal]);
 const shelves=[skins,pans,badges];
@@ -498,6 +660,7 @@ function openCollection(preview=false){
   }).catch(()=>{if(box.open){host.replaceChildren(sprite(item)?.cloneNode()||'Preview unavailable');box.querySelector('p').textContent='3D unavailable on this device.'}});
  }
  draw();
+ if(inGame && !preview){try{playStats?.link()}catch{}}
  $('leave').onclick=()=>{
   panel.classList.remove('gallery');
   if(preview){$('returnGallery').hidden=false;startLevel(0);return}
@@ -507,8 +670,8 @@ function openCollection(preview=false){
 $('scoreLabel').onclick=openCollection;
 collectionLink();
 let panTime=0;
-function startLevel(i){panTime=0;panel.scrollTop=0;enableAudio();levelIndex=clamp(i,0,99);attempt=0;score=0;screen='game';overlay.hidden=true;hud.hidden=false;hint.hidden=false;hint.textContent=levels[levelIndex].style==='slingshot'?'Touch the sausage, drag backwards, then release.':'Swipe in the direction you want the sausage to fly.';$('roundLabel').textContent=`ROUND ${levelIndex+1} / 100`;resetRound()}
-function resetRound(){rocking=false;bend=bendRate=0;tilt=spin=squash=stretchRate=restTime=0;clearTimeout(roundTimer);if(state==="flying"){chain=0;saveCollection()}stopJump();stopSizzle();nextSpark=0;attempt++;state='ready';refreshStats();flightTime=0;settleTime=0;drag=null;particles=[];const start={x:145,y:370};bacon=[];for(let i=0;i<9;i++)bacon.push({x:start.x+i*8,y:start.y+Math.sin(i*.6)*3,vx:0,vy:0,ax:0,ay:0});launchStyle=levels[levelIndex].style;hint.textContent=launchStyle==='slingshot'?'Touch the sausage, drag backwards, then release.':'Swipe in the direction you want the sausage to fly.';if(target().moving)hint.textContent='Time the moving pan! '+hint.textContent}
+function startLevel(i,replay=false){panTime=0;panel.scrollTop=0;enableAudio();levelIndex=clamp(i,0,99);track("starts",replay);attempt=0;score=0;screen='game';overlay.hidden=true;hud.hidden=false;hint.hidden=false;hint.textContent=levels[levelIndex].style==='slingshot'?'Touch the sausage, drag backwards, then release.':'Swipe in the direction you want the sausage to fly.';$('roundLabel').textContent=`ROUND ${levelIndex+1} / 100`;resetRound()}
+function resetRound(){rocking=false;bend=bendRate=0;tilt=spin=squash=stretchRate=restTime=0;clearTimeout(roundTimer);if(state==="flying"){track("cancels");chain=0;saveCollection()}stopJump();stopSizzle();nextSpark=0;attempt++;state='ready';refreshStats();flightTime=0;settleTime=0;drag=null;particles=[];const start={x:145,y:370};bacon=[];for(let i=0;i<9;i++)bacon.push({x:start.x+i*8,y:start.y+Math.sin(i*.6)*3,vx:0,vy:0,ax:0,ay:0});launchStyle=levels[levelIndex].style;hint.textContent=launchStyle==='slingshot'?'Touch the sausage, drag backwards, then release.':'Swipe in the direction you want the sausage to fly.';if(target().moving)hint.textContent='Time the moving pan! '+hint.textContent}
 function toWorld(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left-ox)/scale,y:(e.clientY-r.top-oy)/scale}}
 function pointerDown(e){if(!overlay.hidden||drag||screen!=='game'||state!=='ready')return;const p=toWorld(e);if(p.x<75||p.x>260||p.y<290||p.y>445)return;e.preventDefault();if(canvas.setPointerCapture)canvas.setPointerCapture(e.pointerId);drag={id:e.pointerId,start:p,current:p,style:launchStyle};}
 function pointerMove(e){if(!drag||drag.id!==e.pointerId)return;drag.current=toWorld(e);e.preventDefault()}
@@ -517,7 +680,7 @@ function pointerUp(e){if(!drag||drag.id!==e.pointerId)return;enableAudio();const
  launch(vx*levels[levelIndex].power,vy*levels[levelIndex].power);
 }
 canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',e=>{if(drag&&drag.id===e.pointerId)drag=null});
-function launch(vx,vy){if(state!=='ready')return;spin=7/9;state='flying';refreshStats();saveCollection(true);flightTime=0;bacon.forEach((p,i)=>{p.vx=vx;p.vy=vy+(i-4)*7;p.ax=0;p.ay=0});playLaunchSound()}
+function launch(vx,vy){if(state!=='ready')return;spin=7/9;state='flying';track('flips');refreshStats();saveCollection(true);flightTime=0;bacon.forEach((p,i)=>{p.vx=vx;p.vy=vy+(i-4)*7;p.ax=0;p.ay=0});playLaunchSound()}
 function target(){
  const t=levels[levelIndex];
  const w=t.w*powers[metal][1];
@@ -633,9 +796,9 @@ function stepGame(dt){dt=Math.min(dt,.025);if(screen!=='game')return;
  if(state==='settled'){for(let i=0;i<bacon.length;i++){const p=bacon[i];p.y+=Math.sin(performance.now()/180+i*.65)*.035}}
  for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=260*dt;p.life-=dt;if(p.life<=0)particles.splice(i,1)}
 }
-function fail(){if(state!=='flying')return;state='failed';chain=0;refreshStats();saveCollection();sfx(95,.18,'triangle',.03);showToast('Almost! Give it another flip.');roundTimer=setTimeout(()=>{if(screen==='game'&&state==='failed')resetRound()},950)}
-function win(){if(state!=='flying')return;state='won';score=Math.max(1,Math.round((1000/(1+attempt*.18)+Math.random()*35)*powers[metal][4]));bestScore=Math.max(bestScore,score);recordWin();saveProgress();sfx(520,.22,'sine',.045);emit(target().x,target().y-22,28);roundTimer=setTimeout(()=>{if(screen==='game'&&state==='won')showWin()},650)}
-function showWin(){if(showroom){showGallery();return}panel.scrollTop=0;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Perfectly plated</div><h2>Round ${levelIndex+1} cleared!</h2>${result}<p><strong class="gold">+${fmt(score)} points</strong>${metal>=3?' · '+powers[metal][0]+' bonus included':''}</p><div class="actions"><button class="primary" id="nextBtn">${levelIndex===99?'Finish game':'Next round'}</button><button class="ghost" id="replayBtn">Replay</button><button class="ghost" id="menuBtn">Rounds</button></div>`;$('nextBtn').onclick=()=>{if(levelIndex===99)showComplete();else startLevel(levelIndex+1)};$('replayBtn').onclick=()=>startLevel(levelIndex);$('menuBtn').onclick=showLevels;collectionLink()}
+function fail(){if(state!=='flying')return;state='failed';track('misses');chain=0;refreshStats();saveCollection();sfx(95,.18,'triangle',.03);showToast('Almost! Give it another flip.');roundTimer=setTimeout(()=>{if(screen==='game'&&state==='failed')resetRound()},950)}
+function win(){if(state!=='flying')return;state='won';track('clears',attempt===1);score=Math.max(1,Math.round((1000/(1+attempt*.18)+Math.random()*35)*powers[metal][4]));bestScore=Math.max(bestScore,score);recordWin();saveProgress();sfx(520,.22,'sine',.045);emit(target().x,target().y-22,28);roundTimer=setTimeout(()=>{if(screen==='game'&&state==='won')showWin()},650)}
+function showWin(){if(showroom){showGallery();return}panel.scrollTop=0;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Perfectly plated</div><h2>Round ${levelIndex+1} cleared!</h2>${result}<p><strong class="gold">+${fmt(score)} points</strong>${metal>=3?' · '+powers[metal][0]+' bonus included':''}</p><div class="actions"><button class="primary" id="nextBtn">${levelIndex===99?'Finish game':'Next round'}</button><button class="ghost" id="replayBtn">Replay</button><button class="ghost" id="menuBtn">Rounds</button></div>`;$('nextBtn').onclick=()=>{if(levelIndex===99)showComplete();else startLevel(levelIndex+1)};$('replayBtn').onclick=()=>startLevel(levelIndex,true);$('menuBtn').onclick=showLevels;collectionLink()}
 function showComplete(){panel.innerHTML=`<div class="eyebrow">Kitchen legend</div><h2>You flipped them all!</h2><p>One hundred rounds conquered. The kitchen is yours.</p><div class="actions"><button class="primary" id="againBtn">Play from round 1</button><button class="ghost" id="roundsBtn">Round select</button></div>`;$('againBtn').onclick=()=>startLevel(0);$('roundsBtn').onclick=showLevels}
 function showLevels(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Choose your challenge</div><h2>Round Select</h2><p>Unlocked rounds are ready to play. Clear a round to unlock the next.</p><div class="levelgrid">${levels.map((l,i)=>`<button data-level="${i}" ${i+1>unlocked?'disabled':''}>${i+1}${i+1<=unlocked?'<small>'+stars(records[i]?.stars||0)+'</small>':' 🔒'}</button>`).join('')}</div><div class="actions"><button class="ghost" id="backBtn">Back</button></div>`;panel.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level));$('backBtn').onclick=showMenu}
 function showMenu(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">A tiny kitchen, a big flip</div><h1>Sizzle<br><span style="color:#f4b84d">&amp;</span> Flip</h1><p>Clear rounds to unlock sausages. Earn stars to unlock more powerful pans.</p><div class="actions"><button class="primary" id="playBtn">Continue cooking</button><button class="ghost" id="levelsBtn">Rounds</button></div><div class="subtle">100 rounds · Touch or mouse · ${storageOK?'Progress saved on this device':'Progress may not persist in this browser'}</div>`;$('playBtn').onclick=()=>startLevel(unlocked-1);$('levelsBtn').onclick=showLevels;collectionLink()}
