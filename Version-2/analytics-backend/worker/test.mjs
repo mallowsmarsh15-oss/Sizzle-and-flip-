@@ -34,6 +34,11 @@ assert.equal((await send({rounds:[],engagement:[...eng.slice(0,16),1]})).status,
 assert.equal((await guest('/engagement.csv')).status,403);
 const ecsv=await (await guest('/engagement.csv',{headers:auth})).text();assert.match(ecsv,/opened,1/);assert.match(ecsv,/attempted,1/);assert.match(ecsv,/early_controls,1/);assert.match(ecsv,/zero_skip,0/);
 assert.match(await (await guest('/',{headers:auth})).text(),/Engagement funnel/);
-assert.match(await (await guest('/',{headers:auth})).text(),/Why didn’t you continue/);
+assert.match(await (await guest('/',{headers:auth})).text(),/Played at least once/);
+const positive=Array(18).fill(0);positive[17]=1;
+assert.equal((await send({rounds:[],engagement:positive})).status,204);
+positive[16]=1;assert.equal((await send({rounds:[],engagement:positive})).status,400);
+const updated=await (await guest('/engagement.csv',{headers:auth})).text();assert.match(updated,/early_good,1/);assert.match(updated,/early_skip,0/);
+assert.match(await (await guest('/',{headers:auth})).text(),/All was good/);
 env.COLLECTION_ENABLED='false';assert.equal((await send([[1,1,1,2,1,1,0,0,0]])).status,503);
 console.log('Passed owner-only reads, anonymous writes, origin checks, schema validation, aggregation, CSV, and kill switch.');

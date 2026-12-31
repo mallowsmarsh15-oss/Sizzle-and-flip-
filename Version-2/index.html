@@ -308,7 +308,7 @@ const showroom=new URLSearchParams(location.search).has('showroom');
 // No tokens, fingerprints, cookies, URLs, existing progress or event timestamps are submitted.
 function createSharedStats(endpoint){
  const fields=['sessions','starts','flips','misses','clears','first','replays','cancels'];
- const ENG=17;
+ const ENG=18;
  let consent=false, rows=new Map(), timer=null, playing=false, round=0;
  let pending=Array(ENG).fill(0), sent=Array(ENG).fill(0), sharedFlips=0;
  function mark(i){if(consent&&!pending[i]&&!sent[i]){pending[i]=1;schedule()}}
@@ -344,8 +344,9 @@ function createSharedStats(endpoint){
   if(row.some((v,i)=>i>0&&v>=1000))flush();else schedule();
  }
  function feedback(kind,choice){
-  if(!consent||!['zero','early'].includes(kind)||!Number.isInteger(choice)||choice<0||choice>6||pending.slice(3).some(Boolean)||sent.slice(3).some(Boolean))return;
-  mark((kind==='zero'?3:10)+choice);flush();
+  if(!consent||!['zero','early'].includes(kind)||!Number.isInteger(choice)||choice<0||choice>(kind==='zero'?6:7)||pending.slice(3).some(Boolean)||sent.slice(3).some(Boolean))return;
+  // Preserve existing Skip code (16); append the new positive response (17).
+  mark(kind==='zero'?3+choice:choice===6?17:choice===7?16:10+choice);flush();
  }
  addEventListener('pagehide',flush);
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush()});
@@ -876,7 +877,7 @@ function stepGame(dt){dt=Math.min(dt,.025);if(screen!=='game')return;
 function fail(){if(state!=='flying')return;state='failed';track('misses');chain=0;refreshStats();saveCollection();sfx(95,.18,'triangle',.03);showToast('Almost! Give it another flip.');roundTimer=setTimeout(()=>{if(screen==='game'&&state==='failed')resetRound()},950)}
 function win(){if(state!=='flying')return;state='won';track('clears',attempt===1);score=Math.max(1,Math.round((1000/(1+attempt*.18)+Math.random()*35)*powers[metal][4]));bestScore=Math.max(bestScore,score);recordWin();saveProgress();sfx(520,.22,'sine',.045);emit(target().x,target().y-22,28);roundTimer=setTimeout(()=>{if(screen==='game'&&state==='won')showWin()},650)}
 function showWin(){if(showroom){showGallery();return}panel.scrollTop=0;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Perfectly plated</div><h2>Round ${levelIndex+1} cleared!</h2>${result}<p><strong class="gold">+${fmt(score)} points</strong>${metal>=3?' · '+powers[metal][0]+' bonus included':''}</p><div class="actions"><button class="primary" id="nextBtn">${levelIndex===99?'Finish game':'Next round'}</button><button class="ghost" id="replayBtn">Replay</button><button class="ghost" id="menuBtn">Rounds</button></div>`;$('nextBtn').onclick=()=>{if(levelIndex===99)showComplete();else startLevel(levelIndex+1)};$('replayBtn').onclick=()=>startLevel(levelIndex,true);$('menuBtn').onclick=showLevels;collectionLink()}
-function showComplete(){panel.innerHTML=`<div class="eyebrow">Kitchen legend</div><h2>You flipped them all!</h2><p>One hundred rounds conquered. The kitchen is yours.</p><div class="actions"><button class="primary" id="againBtn">Play from round 1</button><button class="ghost" id="roundsBtn">Round select</button></div>`;$('againBtn').onclick=()=>startLevel(0);$('roundsBtn').onclick=showLevels;addFinishButton()}
+function showComplete(){panel.innerHTML=`<div class="eyebrow">Kitchen legend</div><h2>You flipped them all!</h2><p>One hundred rounds conquered. The kitchen is yours.</p><div class="actions"><button class="primary" id="againBtn">Play from round 1</button><button class="ghost" id="roundsBtn">Round select</button></div>`;$('againBtn').onclick=()=>startLevel(0);$('roundsBtn').onclick=showLevels;addFinishButton();openFeedback(false,true)}
 function showLevels(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Choose your challenge</div><h2>Round Select</h2><p>Unlocked rounds are ready to play. Clear a round to unlock the next.</p><div class="levelgrid">${levels.map((l,i)=>`<button data-level="${i}" ${i+1>unlocked?'disabled':''}>${i+1}${i+1<=unlocked?'<small>'+stars(records[i]?.stars||0)+'</small>':' 🔒'}</button>`).join('')}</div><div class="actions"><button class="ghost" id="backBtn">Back</button></div>`;panel.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level));$('backBtn').onclick=showMenu;addFinishButton()}
 function showMenu(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">A tiny kitchen, a big flip</div><h1>Sizzle<br><span style="color:#f4b84d">&amp;</span> Flip</h1><p>Clear rounds to unlock sausages. Earn stars to unlock more powerful pans.</p><div class="actions"><button class="primary" id="playBtn">Continue cooking</button><button class="ghost" id="levelsBtn">Rounds</button></div><div class="subtle">100 rounds · Touch or mouse · ${storageOK?'Progress saved on this device':'Progress may not persist in this browser'}</div>`;$('playBtn').onclick=()=>startLevel(unlocked-1);$('levelsBtn').onclick=showLevels;collectionLink()}
 $('playBtn').onclick=()=>startLevel(0);$('levelsBtn').onclick=showLevels;$('retryBtn').onclick=()=>{if(state!=='won'&&state!=='ready')resetRound()};$('muteBtn').onclick=()=>{
@@ -1011,9 +1012,9 @@ function addFinishButton(footer=null){
 }
 const reasons={
  zero:['I was just browsing','I did not understand how to play','The game did not load or respond','The game did not look interesting','I did not have time','Other reason','Skip'],
- early:['The controls were difficult','The rounds were too hard','The game was too easy or repetitive','The game lagged or had a bug','I ran out of time','Other reason','Skip']
+ early:['The controls were difficult','The rounds were too hard','The game was too easy or repetitive','The game lagged or had a bug','I ran out of time','Other reason','All was good','Skip']
 };
-function surveyKind(n){return n===0?'zero':n<5?'early':null}
+function surveyKind(n){return n===0?'zero':'early'}
 let savedFocus=null,idleTimer=null,hiddenAt=0;
 function showSessionPanel(html){
  const modal=$('sessionOverlay'),content=$('sessionPanel');
@@ -1048,31 +1049,31 @@ function thanks(){
  $('thanksBack').onclick=closeSessionPanel;
  $('thanksFinish').onclick=()=>{if(state==='flying'){closeSessionPanel();return}clearTimeout(roundTimer);stopJump();stopSizzle();drag=null;showMenu();closeSessionPanel()};
 }
-function openFeedback(automatic=false){
+function openFeedback(automatic=false,completed=false){
  if(!consentChosen||!$('sessionOverlay').hidden)return;
  if(automatic&&(feedbackDone||!surveyKind(sessionFlips)||screen==='game'&&!((state==='ready'&&overlay.hidden&&!drag)||(state==='won'&&!overlay.hidden))))return;
  const kind=surveyKind(sessionFlips);
  if(feedbackDone||!kind){if(!automatic)thanks();return}
  if(state==='flying'){showToast("Finish the current flip first.");return} // Don't interrupt a throw.
  idlePrompted=true;
- showSessionPanel(`<div class="eyebrow">One quick question · optional</div><h2 id="sessionTitle">${kind==='zero'?'Why didn’t you try the game?':'Why didn’t you continue?'}</h2>
+ showSessionPanel(`<div class="eyebrow">One quick question · optional</div><h2 id="sessionTitle">${completed?'How was your experience?':kind==='zero'?'Why didn’t you try the game?':'Why didn’t you continue?'}</h2>
  <p>Choose the reason that fits best.</p>
- <button class="closeFeedback" id="feedbackContinue">Keep playing</button>
+ ${completed?'':'<button class="closeFeedback" id="feedbackContinue">Keep playing</button>'}
  <p class="smallNote">${sharedStats?.consent?'Your choice is counted anonymously.':'Sharing is off. Your choice will not be sent.'}</p>
  <div class="choices">${reasons[kind].map((r,i)=>`<button class="ghost" id="feedback${i}">${r}</button>`).join('')}</div>`);
- $('feedbackContinue').onclick=closeSessionPanel;
+ if(!completed)$('feedbackContinue').onclick=closeSessionPanel;
  reasons[kind].forEach((r,i)=>{$('feedback'+i).onclick=()=>{if(feedbackDone)return;feedbackDone=true;sharedStats?.feedback(kind,i);sharedStats?.flush();thanks()}});
 }
 function resetIdle(){
  clearTimeout(idleTimer);
- if(!showroom&&consentChosen&&!idlePrompted&&!feedbackDone&&sessionFlips<5&&document.visibilityState!=='hidden')idleTimer=setTimeout(()=>{if(!idlePrompted)openFeedback(true)},60000);
+ if(!showroom&&consentChosen&&!idlePrompted&&!feedbackDone&&document.visibilityState!=='hidden')idleTimer=setTimeout(()=>{if(!idlePrompted)openFeedback(true)},60000);
 }
 function installSessionUI(){
  if(showroom)return;
  $('hudFinish').hidden=false;$('hudFinish').onclick=()=>openFeedback(false);
  // Block focus from escaping the dialog, and never dismiss consent with Escape.
  $('sessionOverlay').addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&consentChosen){e.preventDefault();closeSessionPanel()}
+  if(e.key==='Escape'&&consentChosen){e.preventDefault();if($('sessionTitle')?.textContent==='How was your experience?')$('feedback7')?.onclick?.();else closeSessionPanel()}
   if(e.key==='Tab'){
    const items=Array.from($('sessionPanel').querySelectorAll('button,a[href]'));if(!items.length)return;
    if(e.shiftKey&&document.activeElement===items[0]){e.preventDefault();items.at(-1).focus()}

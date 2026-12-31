@@ -10,8 +10,8 @@ function game(data={},search='',deny=false) {
  const requests=[];
  const context={fetch:(url,opts)=>{requests.push({url,opts});return Promise.resolve({ok:true})},Image:class{},location:{search},URLSearchParams,localStorage:storage,document:{getElementById:id=>nodes[id]??=el(),createElement:el,addEventListener(){}},devicePixelRatio:1,window:{},performance,addEventListener(){},requestAnimationFrame(){},setTimeout(){},clearTimeout(){},console};
  // Expose game functions only inside this test, without modifying the shipped runtime.
- vm.runInNewContext(src.replace(/\}\)\(\);\s*$/, 'globalThis.api={startLevel,launch,update,win,fail,resetRound,state:()=>state,stats:()=>playStats,shared:()=>sharedStats,surveyKind,sessionFlips:()=>sessionFlips};})();'),context);
- return {...context.api,requests,data,rows:()=>JSON.parse(data[statsKey]).rows};
+ vm.runInNewContext(src.replace(/\}\)\(\);\s*$/, 'globalThis.api={startLevel,launch,update,win,fail,resetRound,state:()=>state,stats:()=>playStats,shared:()=>sharedStats,surveyKind,showComplete,openFeedback,sessionFlips:()=>sessionFlips};})();'),context);
+ return {...context.api,nodes,requests,data,rows:()=>JSON.parse(data[statsKey]).rows};
 }
 const g=game();
 g.startLevel(0);
@@ -45,20 +45,35 @@ console.log('Passed simulated landing and CSV aggregation, isolation and validat
 
 const priv=game();priv.startLevel(0);priv.launch(500,-450);priv.fail();priv.shared().flush();assert.equal(priv.requests.length,0);
 priv.shared().setConsent(true);priv.startLevel(0);priv.launch(528,-475);for(let i=0;i<330;i++)priv.update(1/60);priv.shared().flush();
-assert.equal(priv.requests.length,1);const request=priv.requests[0];assert.equal(request.opts.credentials,'omit');assert.equal(request.opts.referrerPolicy,'no-referrer');assert.deepEqual(JSON.parse(request.opts.body),{rounds:[[1,1,1,1,0,1,1,0,0]],engagement:[1,1,0,...Array(14).fill(0)]});
+assert.equal(priv.requests.length,1);const request=priv.requests[0];assert.equal(request.opts.credentials,'omit');assert.equal(request.opts.referrerPolicy,'no-referrer');assert.deepEqual(JSON.parse(request.opts.body),{rounds:[[1,1,1,1,0,1,1,0,0]],engagement:[1,1,0,...Array(15).fill(0)]});
 priv.startLevel(1);priv.shared().setConsent(false);priv.shared().flush();assert.equal(priv.requests.length,1);
 const reloaded=game(priv.data);assert.equal(reloaded.shared().consent,false);
 const opted=game({sizzleFlipV2ShareStats:'yes'});assert.equal(opted.shared().consent,false);
 console.log('Passed explicit opt-in, new-play-only batching, opt-out and no identifiers');
 
 const zero=game();zero.shared().setConsent(true);zero.shared().feedback('zero',6);
-assert.deepEqual(JSON.parse(zero.requests[0].opts.body).engagement,[1,0,0,0,0,0,0,0,0,1,...Array(7).fill(0)]);
+assert.deepEqual(JSON.parse(zero.requests[0].opts.body).engagement,[1,0,0,0,0,0,0,0,0,1,...Array(8).fill(0)]);
 zero.shared().feedback('zero',0);assert.equal(zero.requests.length,1);
 const no=game();no.shared().feedback('zero',0);assert.equal(no.requests.length,0);
 const early=game();early.shared().setConsent(true);early.startLevel(0);
 for(let i=0;i<4;i++){early.launch(200,-120);early.resetRound()}
-assert.equal(early.sessionFlips(),4);assert.equal(early.surveyKind(0),'zero');assert.equal(early.surveyKind(4),'early');assert.equal(early.surveyKind(5),null);
+assert.equal(early.sessionFlips(),4);assert.equal(early.surveyKind(0),'zero');assert.equal(early.surveyKind(4),'early');assert.equal(early.surveyKind(5),'early');assert.equal(early.surveyKind(100),'early');
 early.shared().feedback('early',1);const e=JSON.parse(early.requests[0].opts.body);assert.equal(e.engagement[0],1);assert.equal(e.engagement[1],1);assert.equal(e.engagement[2],0);assert.equal(e.engagement[11],1);
 early.launch(200,-120);early.resetRound();early.shared().flush();assert.equal(JSON.parse(early.requests[1].opts.body).engagement[2],1);
 const withdraw=game();withdraw.shared().setConsent(true);withdraw.shared().setConsent(false);withdraw.shared().flush();assert.equal(withdraw.requests.length,0);
 console.log('Passed opening funnel, first/fifth flip, quiz branches, skip, withdrawal, no consent and one feedback per page');
+
+const finish=game();finish.nodes.consentYes.onclick();finish.startLevel(0);
+for(let i=0;i<6;i++){finish.launch(200,-120);finish.resetRound()}
+finish.openFeedback();assert.match(finish.nodes.sessionPanel.innerHTML,/Why didn’t you continue/);assert.match(finish.nodes.sessionPanel.innerHTML,/All was good/);
+finish.nodes.feedbackContinue.onclick();
+finish.startLevel(99);finish.launch(500,-450);finish.win();finish.showComplete();
+assert.match(finish.nodes.sessionPanel.innerHTML,/How was your experience/);
+assert.ok(finish.nodes.sessionPanel.innerHTML.indexOf('All was good')<finish.nodes.sessionPanel.innerHTML.indexOf('Skip'));
+finish.nodes.feedback6.onclick();assert.match(finish.nodes.sessionPanel.innerHTML,/Thank you for this chance/);
+assert.equal(JSON.parse(finish.requests[0].opts.body).engagement[17],1);
+assert.equal(JSON.parse(finish.requests[0].opts.body).engagement[16],0);
+finish.nodes.thanksBack.onclick();finish.showComplete();assert.match(finish.nodes.sessionPanel.innerHTML,/Thank you for this chance/);assert.equal(finish.requests.length,1);
+const skip=game();skip.shared().setConsent(true);skip.shared().feedback('early',7);assert.equal(JSON.parse(skip.requests[0].opts.body).engagement[16],1);
+const local=game();local.nodes.consentNo.onclick();local.startLevel(99);local.launch(500,-450);local.win();local.showComplete();local.nodes.feedback6.onclick();assert.match(local.nodes.sessionPanel.innerHTML,/Thank you for this chance/);assert.equal(local.requests.length,0);
+console.log('Passed 5+ flip feedback, completion flow, all was good, skip compatibility and opt-out.');

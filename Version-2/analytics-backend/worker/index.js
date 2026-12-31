@@ -1,8 +1,8 @@
 const fields=['sessions','starts','flips','misses','clears','first','replays','cancels'];
 // Stable metric codes: opening, attempted, five flips, seven outcomes for each quiz.
-const metricNames=['opened','attempted','five_flips','zero_browsing','zero_unclear','zero_load','zero_interest','zero_time','zero_other','zero_skip','early_controls','early_hard','early_easy','early_bug','early_time','early_other','early_skip'];
-const reasonLabels=[['Just browsing','Did not understand how to play','Game did not load or respond','Game did not look interesting','Did not have time','Other reason','Skipped'],['Controls were difficult','Rounds were too hard','Too easy or repetitive','Lagged or had a bug','Ran out of time','Other reason','Skipped']];
-const validEngagement=a=>Array.isArray(a)&&a.length===metricNames.length&&a.every(v=>v===0||v===1)&&a.slice(3).reduce((n,v)=>n+v,0)<=1;
+const metricNames=['opened','attempted','five_flips','zero_browsing','zero_unclear','zero_load','zero_interest','zero_time','zero_other','zero_skip','early_controls','early_hard','early_easy','early_bug','early_time','early_other','early_skip','early_good'];
+const reasonLabels=[['Just browsing','Did not understand how to play','Game did not load or respond','Game did not look interesting','Did not have time','Other reason','Skipped'],['Controls were difficult','Rounds were too hard','Too easy or repetitive','Lagged or had a bug','Ran out of time','Other reason','All was good','Skipped']];
+const validEngagement=a=>Array.isArray(a)&&(a.length===17||a.length===metricNames.length)&&a.every(v=>v===0||v===1)&&a.slice(3).reduce((n,v)=>n+v,0)<=1;
 const engagementInsert='INSERT INTO engagement(metric,count) VALUES(?,?) ON CONFLICT(metric) DO UPDATE SET count=min(1000000000, engagement.count+excluded.count)';
 const allowedOrigin=o=>{
  if(o==='https://mallowsmarsh15-oss.github.io')return true;
@@ -30,8 +30,8 @@ function dashboard(rows,enabled,engagement){
  const views=get(0),attempted=get(1),five=get(2);
  const percent=(a,b)=>b?Math.round(a/b*100)+'%':'—';
  const surveys=reasonLabels.map((labels,g)=>{
-  const counts=labels.map((_,i)=>get((g?10:3)+i)),total=counts.reduce((n,v)=>n+v,0);
-  return `<section><div class="row"><h2>${g?'Why didn’t you continue?':'Why didn’t you try the game?'}</h2><span>${fmt(total)} selections including skips</span></div>
+  const counts=labels.map((_,i)=>get(g?(i===6?17:i===7?16:10+i):3+i)),total=counts.reduce((n,v)=>n+v,0);
+  return `<section><div class="row"><h2>${g?'Played at least once — experience feedback':'Why didn’t you try the game?'}</h2><span>${fmt(total)} selections including skips</span></div>
   ${labels.map((label,i)=>`<div class="row reason"><span>${label}</span><strong>${fmt(counts[i])}</strong></div><div class="bar"><div class="fill" style="width:${total?counts[i]/total*100:0}%"></div></div>`).join('')}</section>`;
  }).join('');
  const hardest=rows.filter(r=>r.flips>=10).sort((a,b)=>hit(a)-hit(b)).slice(0,5);
