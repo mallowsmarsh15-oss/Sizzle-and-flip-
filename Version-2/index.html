@@ -289,6 +289,46 @@ function sizzlingSfx(){
 }
 function showToast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),1300)}
 const showroom=new URLSearchParams(location.search).has('showroom');
+// Online sharing is separate from local play stats and starts OFF.
+// No tokens, fingerprints, cookies, URLs, existing progress or event timestamps are submitted.
+function createSharedStats(endpoint){
+ const key='sizzleFlipV2ShareStats';
+ const fields=['sessions','starts','flips','misses','clears','first','replays','cancels'];
+ let consent=false, rows=new Map(), timer=null, playing=false, round=0;
+ try{consent=localStorage.getItem(key)==='yes'}catch{}
+ function setConsent(value){
+  consent=value===true;
+  try{localStorage.setItem(key,consent?'yes':'no')}catch{}
+  if(!consent){rows.clear();clearTimeout(timer);timer=null}
+  playing=false;round=0;
+ }
+ function flush(){
+  clearTimeout(timer);timer=null;
+  if(!consent||!rows.size)return;
+  const data=[...rows.values()];rows.clear();
+  // Do not retry: an ambiguous failure might have been accepted already.
+  try{fetch(endpoint,{method:'POST',body:JSON.stringify(data),headers:{'Content-Type':'text/plain'},credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,cache:'no-store'}).catch(()=>{})}catch{}
+ }
+ function record(event,n,extra){
+  if(!consent||!Number.isInteger(n)||n<1||n>100)return;
+  if(event==='starts')round=n;
+  if(round!==n)return;
+  let row=rows.get(n);
+  if(!row){row=[n,0,0,0,0,0,0,0,0];rows.set(n,row)}
+  const add=k=>{const i=fields.indexOf(k);if(i>=0)row[i+1]++};
+  add(event);
+  if(event==='starts'){if(!playing){add('sessions');playing=true}if(extra)add('replays')}
+  if(event==='clears'&&extra)add('first');
+  if(row.some((v,i)=>i>0&&v>=1000))flush();
+  else if(timer===null)timer=setTimeout(flush,10000);
+ }
+ addEventListener('pagehide',flush);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush()});
+ return {get consent(){return consent},setConsent,record,flush};
+}
+let sharedStats;
+if(!showroom){try{sharedStats=createSharedStats('https://sizzle-flip-v2-analytics.stunningbluebird1024.chatgpt.site/collect')}catch{}}
+
 // Aggregate counters only. Neither a device identifier nor an event history is needed.
 function createPlayStats(){
  const key='sizzleFlipV2Stats', fields=['sessions','starts','flips','misses','clears','first','replays','cancels'];
@@ -373,7 +413,9 @@ function createPlayStats(){
     </div>
     <p>Misses · ${t.misses} &nbsp; Cancelled flips · ${t.cancels}<br>First-try wins · ${t.first} &nbsp; Replays · ${t.replays}</p>
     <div ${preview?'hidden':''}><label><input type="checkbox" id="keepStats" ${enabled?'checked':''}> Count rounds on this device</label>
-    <div class="note">${persistent?'No names or player IDs.':'Storage unavailable. Changes may only last until you reload.'} No stats are sent online.</div></div>
+    <div class="note">${persistent?'No names or player IDs.':'Storage unavailable. Changes may only last until you reload.'} Local stats stay here.</div>
+    <label><input type="checkbox" id="shareStats" ${sharedStats?.consent?'checked':''}> Share anonymous gameplay totals</label>
+    <div class="note">Optional. Sends only new round counts to the developer's private report via ChatGPT Sites. The host processes normal web requests (including IP addresses). No names, cookies, player IDs or historic progress are sent by the game. Turn off at any time. Already combined numbers cannot be removed individually.</div></div>
     ${t.starts?`<table><thead><tr><th>Round</th><th>Starts</th><th>Flips</th><th>Clears</th><th>Hit %</th></tr></thead>
      <tbody>${Object.entries(data).map(([n,r])=>`<tr><th>${n}</th><td>${r.starts}</td><td>${r.flips}</td><td>${r.clears}</td><td>${rate(r)}</td></tr>`).join('')}</tbody></table>`
      :'<p>Start a round with counting on to see its results here.</p>'}
@@ -394,6 +436,7 @@ function createPlayStats(){
     enabled=e.target.checked;round=0;
     persist();draw();
    };
+   $('shareStats').onchange=e=>{sharedStats?.setConsent(e.target.checked);draw()};
    $('saveStats').onclick=()=>csv(data);
    $('localStats').onclick=()=>{preview=null;draw();panel.scrollTop=0};
    $('playFiles').onchange=async e=>{
@@ -413,7 +456,7 @@ function createPlayStats(){
    $('clearStats').onclick=()=>{$('clearCheck').hidden=false;$('clearCheck').scrollIntoView({block:'center'})};
    $('cancelClear').onclick=()=>{$('clearCheck').hidden=true};
    $('yesClear').onclick=()=>{rows={};playing=false;round=0;persist();draw()};
-   $('closeStats').onclick=()=>{if(gallery)panel.classList.add("gallery");panel.replaceChildren(...prior);panel.scrollTop=scroll};
+   $('closeStats').onclick=()=>{if(gallery)panel.classList.add("gallery");panel.replaceChildren(...prior);const status=$('shareStatus');if(status)status.textContent=sharedStats?.consent?'Anonymous playtest sharing is on. Change it in Play stats & privacy.':'Optional anonymous playtest sharing is off. You can enable it in Play stats & privacy.';panel.scrollTop=scroll};
   }
   draw();
  }
@@ -423,6 +466,11 @@ function createPlayStats(){
   btn.onclick=open;
   const footer=panel.querySelector("footer");
   if(footer)footer.before(btn);else panel.append(btn);
+  if(!footer && screen==='menu' && sharedStats){
+   const n=document.createElement('div');n.id='shareStatus';n.className='subtle';n.style.marginTop='0';
+   n.textContent=sharedStats.consent?'Anonymous playtest sharing is on. Change it in Play stats & privacy.':'Optional anonymous playtest sharing is off. You can enable it in Play stats & privacy.';
+   panel.append(n);
+  }
  }
  return {record,link,combine};
 }
@@ -430,6 +478,7 @@ let playStats;
 if(!showroom){try{playStats=createPlayStats()}catch{}}
 function track(event,extra=false){
  try{playStats?.record(event,levelIndex+1,extra)}catch{}
+ try{sharedStats?.record(event,levelIndex+1,extra)}catch{}
 }
 function saveProgress(){if(showroom)return;try{localStorage.setItem('sizzleFlipUnlocked',String(unlocked));localStorage.setItem('sizzleFlipBest',String(bestScore))}catch(e){storageOK=false}}
 try{unlocked=clamp(parseInt(localStorage.getItem('sizzleFlipUnlocked')||'1',10)||1,1,100);bestScore=parseInt(localStorage.getItem('sizzleFlipBest')||'0',10)||0}catch(e){storageOK=false}

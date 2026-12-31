@@ -7,10 +7,11 @@ function game(data={},search='',deny=false) {
  const el=()=>({hidden:false,style:{},classList:{add(){},remove(){}},getContext:()=>({setTransform(){}}),getBoundingClientRect:()=>({width:960,height:540}),addEventListener(){},setAttribute(){},append(){},querySelector(){return this},insertAdjacentHTML(){},replaceChildren(){},childNodes:[],querySelectorAll:()=>[]});
  const nodes={};
  const storage={getItem(k){if(deny)throw Error();return data[k]},setItem(k,v){if(deny)throw Error();data[k]=v}};
- const context={Image:class{},location:{search},URLSearchParams,localStorage:storage,document:{getElementById:id=>nodes[id]??=el(),createElement:el,addEventListener(){}},devicePixelRatio:1,window:{},performance,addEventListener(){},requestAnimationFrame(){},setTimeout(){},clearTimeout(){},console};
+ const requests=[];
+ const context={fetch:(url,opts)=>{requests.push({url,opts});return Promise.resolve({ok:true})},Image:class{},location:{search},URLSearchParams,localStorage:storage,document:{getElementById:id=>nodes[id]??=el(),createElement:el,addEventListener(){}},devicePixelRatio:1,window:{},performance,addEventListener(){},requestAnimationFrame(){},setTimeout(){},clearTimeout(){},console};
  // Expose game functions only inside this test, without modifying the shipped runtime.
- vm.runInNewContext(src.replace(/\}\)\(\);\s*$/, 'globalThis.api={startLevel,launch,update,win,fail,resetRound,state:()=>state,stats:()=>playStats};})();'),context);
- return {...context.api,data,rows:()=>JSON.parse(data[statsKey]).rows};
+ vm.runInNewContext(src.replace(/\}\)\(\);\s*$/, 'globalThis.api={startLevel,launch,update,win,fail,resetRound,state:()=>state,stats:()=>playStats,shared:()=>sharedStats};})();'),context);
+ return {...context.api,requests,data,rows:()=>JSON.parse(data[statsKey]).rows};
 }
 const g=game();
 g.startLevel(0);
@@ -41,3 +42,11 @@ assert.equal(g.rows()[1].flips,4);
 await assert.rejects(g.stats().combine([{size:10,text:async()=>'not a report'}]));
 await assert.rejects(g.stats().combine([{size:100,text:async()=>(await file.text()).replace('1,1,2','200,1,2')}]));
 console.log('Passed simulated landing and CSV aggregation, isolation and validation');
+
+const priv=game();priv.startLevel(0);priv.launch(500,-450);priv.fail();priv.shared().flush();assert.equal(priv.requests.length,0);
+priv.shared().setConsent(true);priv.startLevel(0);priv.launch(528,-475);for(let i=0;i<330;i++)priv.update(1/60);priv.shared().flush();
+assert.equal(priv.requests.length,1);const request=priv.requests[0];assert.equal(request.opts.credentials,'omit');assert.equal(request.opts.referrerPolicy,'no-referrer');assert.deepEqual(JSON.parse(request.opts.body),[[1,1,1,1,0,1,1,0,0]]);
+priv.startLevel(1);priv.shared().setConsent(false);priv.shared().flush();assert.equal(priv.requests.length,1);
+const reloaded=game(priv.data);assert.equal(reloaded.shared().consent,false);
+const opted=game({sizzleFlipV2ShareStats:'yes'});assert.equal(opted.shared().consent,true);
+console.log('Passed explicit opt-in, new-play-only batching, opt-out and no identifiers');
