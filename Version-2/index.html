@@ -442,7 +442,7 @@ function createPlayStats(){
     <div ${preview?'hidden':''}><label><input type="checkbox" id="keepStats" ${enabled?'checked':''}> Count rounds on this device</label>
     <div class="note">${persistent?'No names or player IDs.':'Storage unavailable. Changes may only last until you reload.'} Local stats stay here.</div>
     <label><input type="checkbox" id="shareStats" ${sharedStats?.consent?'checked':''}> Share anonymous gameplay totals</label>
-    <div class="note">Optional. Shares this session’s opening, attempts, round totals and selected feedback answer with Marshstudio through ChatGPT Sites. No names, cookies, player IDs or historic progress are sent by the game. Hosting services may process IP addresses and connection details. Turn off at any time to stop future sharing. Combined totals cannot be separated by person.</div></div>
+    <div class="note">Optional. Shares this session’s opening, attempts, round totals and selected feedback answer with Marshstudio through our third-party analytics service. No names, cookies, player IDs or historic progress are sent by the game. Hosting services may process IP addresses and connection details. Turn off at any time to stop future sharing. Combined totals cannot be separated by person.</div></div>
     ${t.starts?`<table><thead><tr><th>Round</th><th>Starts</th><th>Flips</th><th>Clears</th><th>Hit %</th></tr></thead>
      <tbody>${Object.entries(data).map(([n,r])=>`<tr><th>${n}</th><td>${r.starts}</td><td>${r.flips}</td><td>${r.clears}</td><td>${rate(r)}</td></tr>`).join('')}</tbody></table>`
      :'<p>Start a round with counting on to see its results here.</p>'}
@@ -1033,7 +1033,7 @@ function updateConsentStatus(){
 function consentScreen(){
  showSessionPanel(`<div class="eyebrow">Marshstudio</div><h2 id="sessionTitle">Help us improve the game?</h2>
  <p>Choose whether to share anonymous gameplay analytics. Your choice will not affect how you play.</p>
- <p>With your permission, Marshstudio receives this game opening, first and fifth flip, round totals and any optional quiz answer through ChatGPT Sites. We use these totals to improve the game.</p>
+ <p>With your permission, Marshstudio receives this game opening, first and fifth flip, round totals and any optional quiz answer through our third-party analytics service. We use these totals to improve the game.</p>
  <p class="smallNote">No player ID, name, login or precise location is requested. The hosting service may process IP addresses and connection data. Totals are combined without individual records. You can withdraw consent anytime in Play stats &amp; privacy. Previously combined totals cannot be separated by player. For privacy questions, contact <a href="https://www.instagram.com/marshstudio_15/" target="_blank" rel="noopener noreferrer">@marshstudio_15</a>.</p>
  <div class="consentButtons"><button id="consentYes" class="ghost">Allow anonymous analytics</button><button id="consentNo" class="ghost">Play without sharing</button></div>
  <p class="smallNote">Local scores, progress and optional on-device play stats stay in this browser. No online analytics will be sent until you explicitly allow sharing.</p>`);
