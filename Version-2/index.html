@@ -147,6 +147,20 @@ button.playStats{display:block;margin:3px auto 0;background:none;box-shadow:none
 .playReport summary{color:#ffd477;cursor:pointer;padding:16px 0}
 .playReport input[type=file]{max-width:100%;font-size:14px}
 #localStats{margin-top:14px}
+#sessionOverlay{z-index:30;position:fixed}
+#sessionOverlay .panel{max-height:96%;width:min(540px,95vw);text-align:left}
+#sessionOverlay h2{font-size:clamp(24px,5vw,34px)}
+#sessionOverlay p{max-width:none;margin:8px 0 14px}
+#sessionOverlay .choices{display:grid;gap:7px;margin:12px 0}
+#sessionOverlay .choices button{text-align:left;padding:10px 14px;min-height:44px}
+#sessionOverlay .choices button:last-child{color:#c5c1ba}
+#sessionOverlay .consentButtons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:18px}
+#sessionOverlay a{color:#ffd477}
+#sessionOverlay .smallNote{font-size:13px;line-height:1.45;color:#c5c1ba}
+#sessionOverlay .closeFeedback{background:none;box-shadow:none;color:#ffd477;border:0;padding:5px 0;min-height:44px}
+#sessionOverlay .thanksSign{color:#ffd477;font-size:14px}
+#hudFinish{font-size:clamp(11px,1.6vw,14px);padding:8px}
+@media(max-width:420px){#hudFinish{padding:4px;font-size:10px}.top-actions{gap:3px}#sessionOverlay .consentButtons{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -157,7 +171,7 @@ button.playStats{display:block;margin:3px auto 0;background:none;box-shadow:none
   <div class="top-actions">
     <button class="pill" id="scoreLabel" aria-label="Streak, personal best and collection">BEST —</button>
     <button class="ghost" id="muteBtn" aria-label="Toggle sound">♪</button>
-    <button class="ghost" id="retryBtn">↻ Retry</button>
+    <button class="ghost" id="retryBtn">↻ Retry</button><button class="ghost" id="hudFinish" aria-label="Finish session" hidden>Finish</button>
   </div>
 </div>
 <div class="hint" id="hint" hidden>Drag back, aim, and release to flip!</div>
@@ -172,6 +186,7 @@ button.playStats{display:block;margin:3px auto 0;background:none;box-shadow:none
   </div>
 </div>
 </div>
+<div class="overlay" id="sessionOverlay" role="dialog" aria-modal="true" aria-labelledby="sessionTitle" hidden><div class="panel" id="sessionPanel"></div></div>
 <script>
 (()=>{'use strict';
 const canvas=document.getElementById('game'),ctx=canvas.getContext('2d',{alpha:false});
@@ -292,25 +307,32 @@ const showroom=new URLSearchParams(location.search).has('showroom');
 // Online sharing is separate from local play stats and starts OFF.
 // No tokens, fingerprints, cookies, URLs, existing progress or event timestamps are submitted.
 function createSharedStats(endpoint){
- const key='sizzleFlipV2ShareStats';
  const fields=['sessions','starts','flips','misses','clears','first','replays','cancels'];
+ const ENG=17;
  let consent=false, rows=new Map(), timer=null, playing=false, round=0;
- try{consent=localStorage.getItem(key)==='yes'}catch{}
+ let pending=Array(ENG).fill(0), sent=Array(ENG).fill(0), sharedFlips=0;
+ function mark(i){if(consent&&!pending[i]&&!sent[i]){pending[i]=1;schedule()}}
+ function schedule(){if(timer===null)timer=setTimeout(flush,10000)}
  function setConsent(value){
+  if(consent===(value===true))return;
   consent=value===true;
-  try{localStorage.setItem(key,consent?'yes':'no')}catch{}
-  if(!consent){rows.clear();clearTimeout(timer);timer=null}
+  if(!consent){rows.clear();pending.fill(0);clearTimeout(timer);timer=null;sharedFlips=sent[2]?5:sent[1]?1:0}
+  else mark(0);
   playing=false;round=0;
  }
  function flush(){
   clearTimeout(timer);timer=null;
-  if(!consent||!rows.size)return;
-  const data=[...rows.values()];rows.clear();
-  // Do not retry: an ambiguous failure might have been accepted already.
+  if(!consent||(!rows.size&&!pending.some(Boolean)))return;
+  const data={rounds:[...rows.values()],engagement:pending.slice()};
+  rows.clear();pending.forEach((v,i)=>{if(v)sent[i]=1});pending.fill(0);
+  // Do not retry ambiguous failures; that could double count accepted increments.
   try{fetch(endpoint,{method:'POST',body:JSON.stringify(data),headers:{'Content-Type':'text/plain'},credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,cache:'no-store'}).catch(()=>{})}catch{}
  }
  function record(event,n,extra){
   if(!consent||!Number.isInteger(n)||n<1||n>100)return;
+  if(event==='flips'){
+   mark(1);if(++sharedFlips>=5)mark(2);
+  }
   if(event==='starts')round=n;
   if(round!==n)return;
   let row=rows.get(n);
@@ -319,13 +341,17 @@ function createSharedStats(endpoint){
   add(event);
   if(event==='starts'){if(!playing){add('sessions');playing=true}if(extra)add('replays')}
   if(event==='clears'&&extra)add('first');
-  if(row.some((v,i)=>i>0&&v>=1000))flush();
-  else if(timer===null)timer=setTimeout(flush,10000);
+  if(row.some((v,i)=>i>0&&v>=1000))flush();else schedule();
+ }
+ function feedback(kind,choice){
+  if(!consent||!['zero','early'].includes(kind)||!Number.isInteger(choice)||choice<0||choice>6||pending.slice(3).some(Boolean)||sent.slice(3).some(Boolean))return;
+  mark((kind==='zero'?3:10)+choice);flush();
  }
  addEventListener('pagehide',flush);
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush()});
- return {get consent(){return consent},setConsent,record,flush};
+ return {get consent(){return consent},setConsent,record,flush,feedback};
 }
+let sessionFlips=0,feedbackDone=false,consentChosen=false,idlePrompted=false;
 let sharedStats;
 if(!showroom){try{sharedStats=createSharedStats('https://sizzle-flip-v2-analytics.stunningbluebird1024.chatgpt.site/collect')}catch{}}
 
@@ -415,7 +441,7 @@ function createPlayStats(){
     <div ${preview?'hidden':''}><label><input type="checkbox" id="keepStats" ${enabled?'checked':''}> Count rounds on this device</label>
     <div class="note">${persistent?'No names or player IDs.':'Storage unavailable. Changes may only last until you reload.'} Local stats stay here.</div>
     <label><input type="checkbox" id="shareStats" ${sharedStats?.consent?'checked':''}> Share anonymous gameplay totals</label>
-    <div class="note">Optional. Sends only new round counts to the developer's private report via ChatGPT Sites. The host processes normal web requests (including IP addresses). No names, cookies, player IDs or historic progress are sent by the game. Turn off at any time. Already combined numbers cannot be removed individually.</div></div>
+    <div class="note">Optional. Shares this session’s opening, attempts, round totals and selected feedback answer with Marshstudio through ChatGPT Sites. No names, cookies, player IDs or historic progress are sent by the game. Hosting services may process IP addresses and connection details. Turn off at any time to stop future sharing. Combined totals cannot be separated by person.</div></div>
     ${t.starts?`<table><thead><tr><th>Round</th><th>Starts</th><th>Flips</th><th>Clears</th><th>Hit %</th></tr></thead>
      <tbody>${Object.entries(data).map(([n,r])=>`<tr><th>${n}</th><td>${r.starts}</td><td>${r.flips}</td><td>${r.clears}</td><td>${rate(r)}</td></tr>`).join('')}</tbody></table>`
      :'<p>Start a round with counting on to see its results here.</p>'}
@@ -466,6 +492,7 @@ function createPlayStats(){
   btn.onclick=open;
   const footer=panel.querySelector("footer");
   if(footer)footer.before(btn);else panel.append(btn);
+  addFinishButton(footer);
   if(!footer && screen==='menu' && sharedStats){
    const n=document.createElement('div');n.id='shareStatus';n.className='subtle';n.style.marginTop='0';
    n.textContent=sharedStats.consent?'Anonymous playtest sharing is on. Change it in Play stats & privacy.':'Optional anonymous playtest sharing is off. You can enable it in Play stats & privacy.';
@@ -477,6 +504,7 @@ function createPlayStats(){
 let playStats;
 if(!showroom){try{playStats=createPlayStats()}catch{}}
 function track(event,extra=false){
+ if(!showroom&&event==="flips")sessionFlips++;
  try{playStats?.record(event,levelIndex+1,extra)}catch{}
  try{sharedStats?.record(event,levelIndex+1,extra)}catch{}
 }
@@ -848,8 +876,8 @@ function stepGame(dt){dt=Math.min(dt,.025);if(screen!=='game')return;
 function fail(){if(state!=='flying')return;state='failed';track('misses');chain=0;refreshStats();saveCollection();sfx(95,.18,'triangle',.03);showToast('Almost! Give it another flip.');roundTimer=setTimeout(()=>{if(screen==='game'&&state==='failed')resetRound()},950)}
 function win(){if(state!=='flying')return;state='won';track('clears',attempt===1);score=Math.max(1,Math.round((1000/(1+attempt*.18)+Math.random()*35)*powers[metal][4]));bestScore=Math.max(bestScore,score);recordWin();saveProgress();sfx(520,.22,'sine',.045);emit(target().x,target().y-22,28);roundTimer=setTimeout(()=>{if(screen==='game'&&state==='won')showWin()},650)}
 function showWin(){if(showroom){showGallery();return}panel.scrollTop=0;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Perfectly plated</div><h2>Round ${levelIndex+1} cleared!</h2>${result}<p><strong class="gold">+${fmt(score)} points</strong>${metal>=3?' · '+powers[metal][0]+' bonus included':''}</p><div class="actions"><button class="primary" id="nextBtn">${levelIndex===99?'Finish game':'Next round'}</button><button class="ghost" id="replayBtn">Replay</button><button class="ghost" id="menuBtn">Rounds</button></div>`;$('nextBtn').onclick=()=>{if(levelIndex===99)showComplete();else startLevel(levelIndex+1)};$('replayBtn').onclick=()=>startLevel(levelIndex,true);$('menuBtn').onclick=showLevels;collectionLink()}
-function showComplete(){panel.innerHTML=`<div class="eyebrow">Kitchen legend</div><h2>You flipped them all!</h2><p>One hundred rounds conquered. The kitchen is yours.</p><div class="actions"><button class="primary" id="againBtn">Play from round 1</button><button class="ghost" id="roundsBtn">Round select</button></div>`;$('againBtn').onclick=()=>startLevel(0);$('roundsBtn').onclick=showLevels}
-function showLevels(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Choose your challenge</div><h2>Round Select</h2><p>Unlocked rounds are ready to play. Clear a round to unlock the next.</p><div class="levelgrid">${levels.map((l,i)=>`<button data-level="${i}" ${i+1>unlocked?'disabled':''}>${i+1}${i+1<=unlocked?'<small>'+stars(records[i]?.stars||0)+'</small>':' 🔒'}</button>`).join('')}</div><div class="actions"><button class="ghost" id="backBtn">Back</button></div>`;panel.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level));$('backBtn').onclick=showMenu}
+function showComplete(){panel.innerHTML=`<div class="eyebrow">Kitchen legend</div><h2>You flipped them all!</h2><p>One hundred rounds conquered. The kitchen is yours.</p><div class="actions"><button class="primary" id="againBtn">Play from round 1</button><button class="ghost" id="roundsBtn">Round select</button></div>`;$('againBtn').onclick=()=>startLevel(0);$('roundsBtn').onclick=showLevels;addFinishButton()}
+function showLevels(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">Choose your challenge</div><h2>Round Select</h2><p>Unlocked rounds are ready to play. Clear a round to unlock the next.</p><div class="levelgrid">${levels.map((l,i)=>`<button data-level="${i}" ${i+1>unlocked?'disabled':''}>${i+1}${i+1<=unlocked?'<small>'+stars(records[i]?.stars||0)+'</small>':' 🔒'}</button>`).join('')}</div><div class="actions"><button class="ghost" id="backBtn">Back</button></div>`;panel.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level));$('backBtn').onclick=showMenu;addFinishButton()}
 function showMenu(){panel.scrollTop=0;screen='menu';hud.hidden=true;hint.hidden=true;overlay.hidden=false;panel.innerHTML=`<div class="eyebrow">A tiny kitchen, a big flip</div><h1>Sizzle<br><span style="color:#f4b84d">&amp;</span> Flip</h1><p>Clear rounds to unlock sausages. Earn stars to unlock more powerful pans.</p><div class="actions"><button class="primary" id="playBtn">Continue cooking</button><button class="ghost" id="levelsBtn">Rounds</button></div><div class="subtle">100 rounds · Touch or mouse · ${storageOK?'Progress saved on this device':'Progress may not persist in this browser'}</div>`;$('playBtn').onclick=()=>startLevel(unlocked-1);$('levelsBtn').onclick=showLevels;collectionLink()}
 $('playBtn').onclick=()=>startLevel(0);$('levelsBtn').onclick=showLevels;$('retryBtn').onclick=()=>{if(state!=='won'&&state!=='ready')resetRound()};$('muteBtn').onclick=()=>{
  if(soundOn && audioCtx && audioCtx.state==='running'){
@@ -975,6 +1003,87 @@ if(showroom){
  $('scoreLabel').onclick=showGallery;
  showGallery();
 }
+// A page load is one survey session. Closing the tab cannot show a custom quiz.
+function addFinishButton(footer=null){
+ if(showroom)return;
+ const b=document.createElement('button');b.className='playStats';b.textContent='Finish session';
+ b.onclick=()=>openFeedback(false);if(footer)footer.before(b);else panel.append(b);
+}
+const reasons={
+ zero:['I was just browsing','I did not understand how to play','The game did not load or respond','The game did not look interesting','I did not have time','Other reason','Skip'],
+ early:['The controls were difficult','The rounds were too hard','The game was too easy or repetitive','The game lagged or had a bug','I ran out of time','Other reason','Skip']
+};
+function surveyKind(n){return n===0?'zero':n<5?'early':null}
+let savedFocus=null,idleTimer=null,hiddenAt=0;
+function showSessionPanel(html){
+ const modal=$('sessionOverlay'),content=$('sessionPanel');
+ if(modal.hidden)savedFocus=document.activeElement;
+ content.innerHTML=html;content.scrollTop=0;
+ $('app').inert=true;modal.hidden=false;
+ content.querySelector('button')?.focus?.();
+}
+function closeSessionPanel(){
+ $('sessionOverlay').hidden=true;$('app').inert=false;savedFocus?.focus?.();savedFocus=null;resetIdle();
+}
+function updateConsentStatus(){
+ const status=$('shareStatus');
+ if(status)status.textContent=sharedStats?.consent?'Anonymous playtest sharing is on. Change it in Play stats & privacy.':'Optional anonymous playtest sharing is off. You can enable it in Play stats & privacy.';
+}
+function consentScreen(){
+ showSessionPanel(`<div class="eyebrow">Marshstudio</div><h2 id="sessionTitle">Help us improve the game?</h2>
+ <p>Choose whether to share anonymous gameplay analytics. Your choice will not affect how you play.</p>
+ <p>With your permission, Marshstudio receives this game opening, first and fifth flip, round totals and any optional quiz answer through ChatGPT Sites. We use these totals to improve the game.</p>
+ <p class="smallNote">No player ID, name, login or precise location is requested. The hosting service may process IP addresses and connection data. Totals are combined without individual records. You can withdraw consent anytime in Play stats &amp; privacy. Previously combined totals cannot be separated by player. For privacy questions, contact <a href="https://www.instagram.com/marshstudio_15/" target="_blank" rel="noopener noreferrer">@marshstudio_15</a>.</p>
+ <div class="consentButtons"><button id="consentYes" class="ghost">Allow anonymous analytics</button><button id="consentNo" class="ghost">Play without sharing</button></div>
+ <p class="smallNote">Local scores, progress and optional on-device play stats stay in this browser. No online analytics will be sent until you explicitly allow sharing.</p>`);
+ function choose(value){consentChosen=true;sharedStats?.setConsent(value);updateConsentStatus();closeSessionPanel()}
+ $('consentYes').onclick=()=>choose(true);$('consentNo').onclick=()=>choose(false);
+}
+function thanks(){
+ showSessionPanel(`<div class="eyebrow">Marshstudio</div><h2 id="sessionTitle">Thank you!</h2>
+ <p>Thank you for this chance! As a startup, we take game engagement very seriously and will try our very best to deliver fun games to you. Your feedback will be taken into account and we will continue to improve our games accordingly. Consider following us at <a href="https://www.instagram.com/marshstudio_15/" target="_blank" rel="noopener noreferrer">@marshstudio_15</a> on Instagram for more updates.</p>
+ <p class="thanksSign">-marshstudio 31/12/26</p>
+ ${sharedStats?.consent?'':'<p class="smallNote">Analytics sharing is off. No feedback was sent.</p>'}
+ <div class="actions"><button class="ghost" id="thanksBack">Back to game</button><button class="primary" id="thanksFinish">Return to menu</button></div>`);
+ $('thanksBack').onclick=closeSessionPanel;
+ $('thanksFinish').onclick=()=>{if(state==='flying'){closeSessionPanel();return}clearTimeout(roundTimer);stopJump();stopSizzle();drag=null;showMenu();closeSessionPanel()};
+}
+function openFeedback(automatic=false){
+ if(!consentChosen||!$('sessionOverlay').hidden)return;
+ if(automatic&&(feedbackDone||!surveyKind(sessionFlips)||screen==='game'&&!((state==='ready'&&overlay.hidden&&!drag)||(state==='won'&&!overlay.hidden))))return;
+ const kind=surveyKind(sessionFlips);
+ if(feedbackDone||!kind){if(!automatic)thanks();return}
+ if(state==='flying'){showToast("Finish the current flip first.");return} // Don't interrupt a throw.
+ idlePrompted=true;
+ showSessionPanel(`<div class="eyebrow">One quick question · optional</div><h2 id="sessionTitle">${kind==='zero'?'Why didn’t you try the game?':'Why didn’t you continue?'}</h2>
+ <p>Choose the reason that fits best.</p>
+ <button class="closeFeedback" id="feedbackContinue">Keep playing</button>
+ <p class="smallNote">${sharedStats?.consent?'Your choice is counted anonymously.':'Sharing is off. Your choice will not be sent.'}</p>
+ <div class="choices">${reasons[kind].map((r,i)=>`<button class="ghost" id="feedback${i}">${r}</button>`).join('')}</div>`);
+ $('feedbackContinue').onclick=closeSessionPanel;
+ reasons[kind].forEach((r,i)=>{$('feedback'+i).onclick=()=>{if(feedbackDone)return;feedbackDone=true;sharedStats?.feedback(kind,i);sharedStats?.flush();thanks()}});
+}
+function resetIdle(){
+ clearTimeout(idleTimer);
+ if(!showroom&&consentChosen&&!idlePrompted&&!feedbackDone&&sessionFlips<5&&document.visibilityState!=='hidden')idleTimer=setTimeout(()=>{if(!idlePrompted)openFeedback(true)},60000);
+}
+function installSessionUI(){
+ if(showroom)return;
+ $('hudFinish').hidden=false;$('hudFinish').onclick=()=>openFeedback(false);
+ // Block focus from escaping the dialog, and never dismiss consent with Escape.
+ $('sessionOverlay').addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&consentChosen){e.preventDefault();closeSessionPanel()}
+  if(e.key==='Tab'){
+   const items=Array.from($('sessionPanel').querySelectorAll('button,a[href]'));if(!items.length)return;
+   if(e.shiftKey&&document.activeElement===items[0]){e.preventDefault();items.at(-1).focus()}
+   else if(!e.shiftKey&&document.activeElement===items.at(-1)){e.preventDefault();items[0].focus()}
+  }
+ });
+ document.addEventListener('pointerdown',resetIdle);document.addEventListener('keydown',resetIdle);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){hiddenAt=Date.now();clearTimeout(idleTimer)}else{if(hiddenAt&&Date.now()-hiddenAt>=60000&&!idlePrompted)openFeedback(true);hiddenAt=0;resetIdle()}});
+ consentScreen();
+}
+if(!showroom)installSessionUI();
 function frame(ts){const dt=(ts-last)/1000||0;last=ts;update(dt);render();requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
 document.addEventListener('visibilitychange',()=>{last=performance.now();drag=null});
